@@ -1071,7 +1071,7 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
             <div class="fg"><label>IBAN de la cuenta</label><input type="text" id="cfg-pago-iban" placeholder="ES00 0000 0000 0000 0000 0000" oninput="saveConfigDebounced()"></div>
             <div class="fg"><label>Titular</label><input type="text" id="cfg-pago-titular" placeholder="Nombre de la empresa" oninput="saveConfigDebounced()"></div>
           </div>
-          <div class="fg"><label>Plazo de pago</label><input type="text" id="cfg-pago-plazo" placeholder="del 1 al 15 de febrero de 2027" oninput="saveConfigDebounced()"></div>
+          <div class="fg"><label>Plazo de pago</label><input type="text" id="cfg-pago-plazo" placeholder="hasta el 15 de febrero de 2027" oninput="saveConfigDebounced()"></div>
         </div>
 
         <!-- Correos automáticos de inscripción -->
@@ -2107,7 +2107,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 136; // se incrementa con cada versión desplegada
+const APP_VERSION = 137; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -10769,7 +10769,7 @@ function htmlEstadoFormulario(){
 // ─── Plantillas de correo (fuera de la edición: /inscripciones_plantillas) ───
 const PLANTILLAS_DEF = {
   aceptadaAsunto:'Plaza confirmada — AsturLúdicas',
-  aceptadaTexto:'Hola {nombre}:\n\nTu inscripción en AsturLúdicas está confirmada.\n\nPersonas: {grupo}\nModalidad: {modalidad}\nImporte por persona: {importe} €\nTotal a pagar: {total} €\n\nEl pago se hace por transferencia del 1 al 15 de febrero de 2027. Unos días antes os enviaremos los datos bancarios. Si prefieres pagar antes, escríbenos y lo gestionamos contigo.\n\nYa puedes entrar en la app de las jornadas:\nhttps://asturludicas.github.io/jornadas/\nEmail: {email}\nContraseña: {contraseña}\n\nUn saludo,\nLa organización de AsturLúdicas',
+  aceptadaTexto:'Hola {nombre}:\n\nTu inscripción en AsturLúdicas está confirmada.\n\nPersonas: {grupo}\nModalidad: {modalidad}\nImporte por persona: {importe} €\nTotal a pagar: {total} €\n\nYa puedes pagar cuando quieras, como muy tarde el 15 de febrero de 2027. Si no recibimos el pago en ese plazo, la plaza pasa a la lista de espera.\n\nForma de pago: transferencia bancaria\nIBAN: [IBAN DE LA CUENTA]\nTitular: [TITULAR]\nConcepto: AsturLúdicas {nombre_completo}\n\nYa puedes entrar en la app de las jornadas:\nhttps://asturludicas.github.io/jornadas/\nEmail: {email}\nContraseña: {contraseña}\n\nUn saludo,\nLa organización de AsturLúdicas',
   habAsunto:'Reparto de habitaciones — AsturLúdicas',
   habTexto:'Hola {nombre}:\n\nComo vienes a AsturLúdicas con alojamiento, te contamos cómo funciona el reparto de habitaciones.\n\nSe hace desde la app de las jornadas:\nhttps://asturludicas.github.io/jornadas/\nEmail: {email}\nContraseña: {contraseña}\n\nEl reparto se abre el {apertura_habitaciones}. A partir de ese momento entra en la app, ve al apartado de alojamiento y elige tu habitación.\n\nUn saludo,\nLa organización de AsturLúdicas',
   esperaAsunto:'Lista de espera — AsturLúdicas',
