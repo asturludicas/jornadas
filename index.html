@@ -881,11 +881,12 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
 
       <!-- Pagos -->
       <div id="page-pagos" class="page">
+        <div class="card" id="caja-card" style="margin-bottom:14px"></div>
         <div class="card">
           <div class="card-hd"><span class="card-title">Pagos</span><button class="btn btn-primary btn-sm" onclick="openModal('mo-pago')">+ Registrar</button></div>
           <div class="tbl-wrap">
             <table>
-              <thead><tr><th>Personas</th><th>Importe</th><th>Método</th><th>Fecha</th><th></th></tr></thead>
+              <thead><tr><th>Personas</th><th>Importe</th><th>Método</th><th>Fecha</th><th>Dónde está</th><th></th></tr></thead>
               <tbody id="tb-pagos"></tbody>
             </table>
           </div>
@@ -1529,9 +1530,12 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
       <div class="fg"><label>IDs de personas (coma)</label><input type="text" id="pg-personas" placeholder="P_001, P_002"><span class="fg-hint">Un pago puede cubrir varias personas.</span></div>
       <div class="form-grid">
         <div class="fg"><label>Importe (€) *</label><input type="number" id="pg-imp" step="0.01" placeholder="0.00"></div>
-        <div class="fg"><label>Método</label><select id="pg-met"><option>transferencia</option><option>bizum</option><option>efectivo</option><option>otro</option></select></div>
+        <div class="fg"><label>Método</label><select id="pg-met" onchange="sugerirCustodio('pg-met','pg-cust')"><option>transferencia</option><option>bizum</option><option>efectivo</option><option>otro</option></select></div>
       </div>
-      <div class="fg"><label>Fecha</label><input type="date" id="pg-fecha"></div>
+      <div class="form-grid">
+        <div class="fg"><label>Fecha</label><input type="date" id="pg-fecha"></div>
+        <div class="fg"><label>¿Dónde está el dinero?</label><select id="pg-cust"><option value="cuenta">En la cuenta</option><option value="Alex">Lo tiene Alex</option><option value="Daniel">Lo tiene Daniel</option></select><span class="fg-hint">Si lo cobró Alex o Daniel en mano o a su cuenta, queda pendiente de ingresar.</span></div>
+      </div>
       <div class="fg"><label>Observaciones</label><textarea id="pg-obs" rows="2"></textarea></div>
     </div>
     <div class="mo-ft"><button class="btn" onclick="closeModal('mo-pago')">Cancelar</button><button class="btn btn-success" onclick="guardarPago()">Registrar</button></div>
@@ -1556,6 +1560,7 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
         </div>
       </div>
       <div class="fg"><label>Concepto *</label><input type="text" id="gs-concepto" placeholder="Descripción del gasto"></div>
+      <div class="fg"><label>Pagado por</label><select id="gs-pagador"><option value="cuenta">La cuenta</option><option value="Alex">Alex (lo adelantó)</option><option value="Daniel">Daniel (lo adelantó)</option></select><span class="fg-hint">Si lo adelantó un organizador, queda pendiente de devolverle.</span></div>
       <div class="form-grid">
         <div class="fg"><label>Importe (€) *</label><input type="number" id="gs-imp" step="0.01" placeholder="0.00"></div>
         <div class="fg"><label>Notas</label><input type="text" id="gs-notas" placeholder="Opcional"></div>
@@ -1572,7 +1577,11 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
     <div class="mo-body">
       <input type="hidden" id="cb-id">
       <div class="fg"><label>Fecha *</label><input type="date" id="cb-fecha"></div>
-      <div class="fg"><label>Concepto *</label><input type="text" id="cb-concepto" placeholder="Ej: Venta merchandising, donación…"></div>
+      <div class="fg"><label>Concepto *</label><input type="text" id="cb-concepto" placeholder="Ej: Comida jueves — Nombre, venta merchandising…"></div>
+      <div class="form-grid">
+        <div class="fg"><label>Método</label><select id="cb-met" onchange="sugerirCustodio('cb-met','cb-cust')"><option>transferencia</option><option>bizum</option><option>efectivo</option><option>otro</option></select></div>
+        <div class="fg"><label>¿Dónde está el dinero?</label><select id="cb-cust"><option value="cuenta">En la cuenta</option><option value="Alex">Lo tiene Alex</option><option value="Daniel">Lo tiene Daniel</option></select></div>
+      </div>
       <div class="form-grid">
         <div class="fg"><label>Importe (€) *</label><input type="number" id="cb-imp" step="0.01" placeholder="0.00"></div>
         <div class="fg"><label>Notas</label><input type="text" id="cb-notas" placeholder="Opcional"></div>
@@ -1739,7 +1748,8 @@ const DB = {
   comidas_optin:{},  // {comida_id: [personaId,...]}
   comidas_info:{},   // {comida_id: {lugar:'', hora:''}}
   gastos:[],         // [{id,fecha,categoria,concepto,importe,notas}]
-  cobros:[],         // [{id,fecha,concepto,importe,notas}]
+  cobros:[],         // [{id,fecha,concepto,importe,notas,metodo,custodio,ingresoId,ingresoFecha}]
+  caja:[],           // movimientos de caja: [{id,tipo:'ingreso'|'devolucion',organizador,fecha,ref,importe,items:[{t,id,importe}],ts,por}]
   partidas:[],       // [{id,franja,juego,duracion,maxJugadores,explicacion,creadorId,creadorNick,jugadores:[{id,nick}],ts}]
   suministros_stock:{}, // {itemId: cantidad_stock_utilizable}
   mensajes_leidos:{}, // {personaId: [msgId, ...]}
@@ -1838,7 +1848,7 @@ var _ultimoGuardadoOk=true;
 // crear una nueva edición), la clave DESAPARECE del servidor. Sin esto, el DB
 // local conservaría los datos viejos y un dispositivo abierto podría volver a
 // subirlos en su siguiente guardado.
-const DB_VACIOS_ARRAY=['personas','grupos','partidas','habitaciones','solicitudes','pagos','gastos','cobros','mensajes','camisetas_extra','mercadillo','confra_apuntados','confra_peticiones','confra_llevar','logs','sum_historial','sum_backups'];
+const DB_VACIOS_ARRAY=['personas','grupos','partidas','habitaciones','solicitudes','pagos','gastos','cobros','caja','mensajes','camisetas_extra','mercadillo','confra_apuntados','confra_peticiones','confra_llevar','logs','sum_historial','sum_backups'];
 const DB_VACIOS_OBJ=['asignaciones','mensajes_leidos','comidas_optin','comidas_info','suministros_stock','confra_platos','modulos','config','sum_registro','sum_minimos','sum_referencias','sum_previsiones_congeladas','stock_confirmado','sum_no_ofrecer','sum_objetivo_desactivado','comida_dom_confirmado','premios_votos','premios_config','desayunos_marsol','partidas_chat','topjuegos_config','topjuegos_extra','topjuegos_votos'];
 function vaciarClavesAusentes(datos){
   if(!datos||typeof datos!=='object') return;
@@ -1858,7 +1868,7 @@ function iniciarListenerFirebase(){
         if(!msg.data||_saving) return;
         const n=msg.data;
         ['personas','grupos','partidas','habitaciones','asignaciones','solicitudes',
-         'pagos','gastos','cobros','mensajes','mensajes_leidos',
+         'pagos','gastos','cobros','caja','mensajes','mensajes_leidos',
          'comidas_optin','comidas_info','suministros_stock',
          'camisetas_extra','mercadillo','confra','confra_apuntados','confra_platos',
          'confra_peticiones','confra_llevar','modulos','config',
@@ -2086,7 +2096,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 134; // se incrementa con cada versión desplegada
+const APP_VERSION = 135; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -4090,35 +4100,203 @@ function renderPagos(){
       <td><strong style="color:var(--green)">${fmt(p.importe)}€</strong></td>
       <td><span class="chip chip-blue">${p.metodo||'—'}</span></td>
       <td style="font-size:12px">${fmtD(p.fecha)}</td>
+      <td>${chipCustodio(p,'ingreso')}</td>
       <td><button class="btn btn-xs btn-danger" onclick="eliminarPago('${p.id}')">✕</button></td>
     </tr>`;
-  }).join('')||'<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--ink3)">Sin pagos.</td></tr>';
+  }).join('')||'<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--ink3)">Sin pagos.</td></tr>';
+  renderCaja();
 }
 
-function abrirModalPago(){
+function abrirModalPago(pre){
+  pre=pre||{};
   document.getElementById('pg-id').value='';
-  document.getElementById('pg-personas').value='';
-  document.getElementById('pg-imp').value='';
+  document.getElementById('pg-personas').value=pre.personas||'';
+  document.getElementById('pg-imp').value=pre.importe!=null?pre.importe:'';
   document.getElementById('pg-met').value='transferencia';
+  document.getElementById('pg-cust').value='cuenta';
   document.getElementById('pg-fecha').value=new Date().toISOString().split('T')[0];
-  document.getElementById('pg-obs').value='';
-  openModal('mo-pago');
+  document.getElementById('pg-obs').value=pre.obs||'';
+  document.getElementById('mo-pago').classList.add('open');
 }
 async function guardarPago(){
   if(_saving){ toast('Procesando…'); return; }
   const id=document.getElementById('pg-id').value||uid('PAG_');
   const imp=document.getElementById('pg-imp').value;
   if(!imp){ toast('Importe obligatorio','err'); return; }
-  const pg={id,ID:id,personas:document.getElementById('pg-personas').value,importe:Number(imp),metodo:document.getElementById('pg-met').value,fecha:document.getElementById('pg-fecha').value,obs:document.getElementById('pg-obs').value,ts:new Date().toISOString()};
+  const personasTxt=document.getElementById('pg-personas').value;
+  const ids=personasTxt.split(',').map(x=>x.trim()).filter(Boolean);
+  if(ids.length===1){
+    const per=DB.personas.find(x=>(x.ID||x.id||'')===ids[0]);
+    const tot=per?Number(per.ImporteTotal||0):0;
+    if(per && tot>0 && pagadoPor(ids[0])+Number(imp)>tot+0.01){
+      if(!confirm('Con este pago, '+(per.NombreCompleto||per.Nick||ids[0])+' habrá pagado '+fmt(pagadoPor(ids[0])+Number(imp))+'€ y debía '+fmt(tot)+'€. ¿Registrarlo igualmente?')) return;
+    }
+  }
+  const cust=document.getElementById('pg-cust').value||'cuenta';
+  const pg={id,ID:id,personas:personasTxt,importe:Number(imp),metodo:document.getElementById('pg-met').value,custodio:cust,fecha:document.getElementById('pg-fecha').value,obs:document.getElementById('pg-obs').value,ts:new Date().toISOString()};
   const idx=DB.pagos.findIndex(x=>x.id===id);
   if(idx>=0) DB.pagos[idx]=pg; else DB.pagos.push(pg);
-  log('SAVE_PAGO',fmt(pg.importe)+'€');
-  await saveRemote(); closeModal('mo-pago'); renderPagos(); toast('Pago registrado','ok');
+  log('SAVE_PAGO',fmt(pg.importe)+'€'+(cust!=='cuenta'?' · lo tiene '+cust:''));
+  await saveRemote(); closeModal('mo-pago'); refrescarPaginaActual(); toast('Pago registrado'+(cust!=='cuenta'?' · pendiente de ingresar ('+cust+')':''),'ok');
 }
 async function eliminarPago(id){
+  const pgx=DB.pagos.find(x=>x.id===id);
+  if(pgx && pgx.ingresoId){ alert('Este pago ya está incluido en un ingreso en cuenta. Deshaz primero ese ingreso (Pagos → Dinero de la organización).'); return; }
   if(!confirm('¿Eliminar este pago?')) return;
   DB.pagos=DB.pagos.filter(x=>x.id!==id);
   await saveRemote(); renderPagos();
+}
+
+// ─── DINERO DE LA ORGANIZACIÓN (efectivo, Bizum a un organizador, gastos adelantados) ───
+// Todo cuenta en el total cobrado. Lo que no entró en la cuenta queda "pendiente de
+// ingresar" a nombre de quien lo tiene, hasta que se registra el ingreso. Los gastos
+// que adelantó un organizador quedan "pendientes de devolver" hasta registrar la devolución.
+const CUSTODIOS=['Alex','Daniel'];
+function custodioDe(x){ return (x&&x.custodio)||'cuenta'; }
+function pagadorDe(g){ return (g&&g.pagadoPor)||'cuenta'; }
+function sugerirCustodio(selMet,selCust){
+  const m=document.getElementById(selMet).value, c=document.getElementById(selCust);
+  if((m==='efectivo'||m==='bizum') && c.value==='cuenta') toast('Si lo cobró un organizador, indica quién lo tiene','info');
+}
+function chipCustodio(x,modo){
+  const quien=modo==='devolucion'?pagadorDe(x):custodioDe(x);
+  if(quien==='cuenta') return modo==='devolucion'?'':'<span class="chip chip-green" style="font-size:10px">En cuenta</span>';
+  if(modo==='devolucion') return x.devolucionId
+    ? '<span class="chip chip-green" style="font-size:10px">Adelantó '+esc(quien)+' · devuelto '+fmtD(x.devolucionFecha)+'</span>'
+    : '<span class="chip chip-amber" style="font-size:10px">Adelantó '+esc(quien)+' · pendiente de devolver</span>';
+  return x.ingresoId
+    ? '<span class="chip chip-green" style="font-size:10px">Ingresado '+fmtD(x.ingresoFecha)+' ('+esc(quien)+')</span>'
+    : '<span class="chip chip-amber" style="font-size:10px">Lo tiene '+esc(quien)+'</span>';
+}
+function etiquetaPago(p){
+  const ids=String(p.personas||'').split(',').map(x=>x.trim()).filter(Boolean);
+  return ids.map(id=>{ const per=DB.personas.find(x=>(x.ID||x.id||'')===id); return per?(per.NombreCompleto||per.Nombre||id):id; }).join(', ')||'Pago';
+}
+function cajaPendiente(org){
+  const pagos=(DB.pagos||[]).filter(p=>custodioDe(p)===org && !p.ingresoId);
+  const cobros=(DB.cobros||[]).filter(c=>custodioDe(c)===org && !c.ingresoId);
+  const gastos=(DB.gastos||[]).filter(g=>pagadorDe(g)===org && !g.devolucionId);
+  const sum=a=>a.reduce((s,x)=>s+Number(x.importe||0),0);
+  const tiene=sum(pagos)+sum(cobros), seLeDebe=sum(gastos);
+  return {pagos,cobros,gastos,tiene,seLeDebe,saldo:tiene-seLeDebe};
+}
+function renderCaja(){
+  const el=document.getElementById('caja-card'); if(!el) return;
+  const sum=a=>a.reduce((s,x)=>s+Number(x.importe||0),0);
+  const todos=[...(DB.pagos||[]),...(DB.cobros||[])];
+  const total=sum(todos);
+  const enCuenta=sum(todos.filter(x=>custodioDe(x)==='cuenta'||x.ingresoId));
+  const filas=CUSTODIOS.map(org=>{
+    const c=cajaPendiente(org);
+    const saldoTxt=c.saldo>0.005?'Tiene que ingresar <strong>'+fmt(c.saldo)+'€</strong>':(c.saldo<-0.005?'Se le deben <strong>'+fmt(-c.saldo)+'€</strong>':'Sin saldo pendiente');
+    return `<tr>
+      <td><strong>${org}</strong></td>
+      <td>${fmt(c.tiene)}€ <span style="font-size:11px;color:var(--ink3)">(${c.pagos.length+c.cobros.length} ${c.pagos.length+c.cobros.length===1?'cobro':'cobros'})</span></td>
+      <td>${fmt(c.seLeDebe)}€ <span style="font-size:11px;color:var(--ink3)">(${c.gastos.length} ${c.gastos.length===1?'gasto':'gastos'})</span></td>
+      <td style="font-size:12px">${saldoTxt}</td>
+      <td style="white-space:nowrap">
+        <button class="btn btn-xs" ${c.pagos.length+c.cobros.length?'':'disabled'} onclick="abrirMovCaja('ingreso','${org}')">Registrar ingreso en cuenta</button>
+        <button class="btn btn-xs" ${c.gastos.length?'':'disabled'} onclick="abrirMovCaja('devolucion','${org}')">Registrar devolución</button>
+      </td></tr>`;
+  }).join('');
+  const movs=[...(DB.caja||[])].sort((a,b)=>String(b.fecha||'').localeCompare(String(a.fecha||'')));
+  const movHTML=movs.length?movs.map(m=>`<div class="conta-row">
+      <div class="conta-info"><div class="conta-concepto">${m.tipo==='ingreso'?'Ingreso en cuenta de '+esc(m.organizador):'Devolución a '+esc(m.organizador)}${m.ref?' · '+esc(m.ref):''}</div>
+      <div class="conta-meta">${fmtD(m.fecha)} · ${(m.items||[]).length} ${(m.items||[]).length===1?'movimiento':'movimientos'}</div></div>
+      <div class="conta-importe">${fmt(m.importe)}€</div>
+      <button class="btn btn-xs" title="Deshacer" onclick="deshacerMovCaja('${m.id}')">↩</button></div>`).join(''):'';
+  el.innerHTML=`<div class="card-hd"><span class="card-title">💼 Dinero de la organización</span>
+      <button class="btn btn-sm" onclick="exportarCajaAsesor()">⬇ Exportar para el asesor</button></div>
+    <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px;margin-bottom:10px">
+      <span>Total cobrado: <strong>${fmt(total)}€</strong></span>
+      <span>En la cuenta: <strong style="color:var(--green)">${fmt(enCuenta)}€</strong></span>
+      <span>Pendiente de ingresar: <strong style="color:var(--amber,#a96a00)">${fmt(total-enCuenta)}€</strong></span>
+    </div>
+    <div class="tbl-wrap"><table><thead><tr><th>Organizador</th><th>Tiene cobrado</th><th>Adelantó (se le debe)</th><th>Saldo</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>
+    ${movHTML?'<div style="font-size:12px;font-weight:600;margin:12px 0 6px">Ingresos y devoluciones registrados</div><div class="conta-lista">'+movHTML+'</div>':''}`;
+}
+function abrirMovCaja(tipo,org){
+  const c=cajaPendiente(org);
+  const items=tipo==='ingreso'
+    ? [...c.pagos.map(p=>({t:'pago',id:p.id,importe:Number(p.importe||0),txt:'Inscripción — '+etiquetaPago(p),fecha:p.fecha,met:p.metodo})),
+       ...c.cobros.map(x=>({t:'cobro',id:x.id,importe:Number(x.importe||0),txt:x.concepto||'Cobro',fecha:x.fecha,met:x.metodo}))]
+    : c.gastos.map(g=>({t:'gasto',id:g.id,importe:Number(g.importe||0),txt:g.concepto||'Gasto',fecha:g.fecha,met:''}));
+  if(!items.length){ toast('No hay nada pendiente','info'); return; }
+  let mo=document.getElementById('mo-caja');
+  if(!mo){ mo=document.createElement('div'); mo.className='mo'; mo.id='mo-caja'; document.body.appendChild(mo); }
+  window._movCaja={tipo,org,items};
+  mo.innerHTML=`<div class="mo-box" style="max-width:560px"><div class="mo-hd"><h3>${tipo==='ingreso'?'Ingreso en cuenta — '+org:'Devolución a '+org}</h3><button class="mo-close" onclick="closeModal('mo-caja')">✕</button></div>
+    <div class="mo-body">
+      <p style="font-size:12px;color:var(--ink3);margin:0 0 8px">${tipo==='ingreso'?'Marca lo que '+org+' ha ingresado en la cuenta de la empresa.':'Marca los gastos que la empresa le ha devuelto a '+org+'.'}</p>
+      <div style="max-height:280px;overflow:auto;border:1px solid var(--border2);border-radius:var(--rs);padding:6px 8px;margin-bottom:10px">
+        ${items.map((it,i)=>`<label style="display:flex;gap:8px;align-items:center;font-size:12px;padding:3px 0;cursor:pointer"><input type="checkbox" class="mc-chk" data-i="${i}" checked onchange="totalMovCaja()"><span style="flex:1">${esc(it.txt)} <span style="color:var(--ink3)">· ${fmtD(it.fecha)}${it.met?' · '+esc(it.met):''}</span></span><strong>${fmt(it.importe)}€</strong></label>`).join('')}
+      </div>
+      <div class="form-grid">
+        <div class="fg"><label>Fecha ${tipo==='ingreso'?'del ingreso':'de la devolución'}</label><input type="date" id="mc-fecha" value="${new Date().toISOString().split('T')[0]}"></div>
+        <div class="fg"><label>Referencia (opcional)</label><input type="text" id="mc-ref" placeholder="${tipo==='ingreso'?'Ej: Inscripciones efectivo tanda 1':'Ej: Transferencia devolución'}"></div>
+      </div>
+      <div style="font-size:14px;text-align:right">Total: <strong id="mc-total"></strong></div>
+    </div>
+    <div class="mo-ft"><button class="btn" onclick="closeModal('mo-caja')">Cancelar</button><button class="btn btn-success" onclick="guardarMovCaja()">Registrar</button></div></div>`;
+  totalMovCaja();
+  mo.classList.add('open');
+}
+function totalMovCaja(){
+  const m=window._movCaja; if(!m) return 0;
+  let t=0; document.querySelectorAll('#mo-caja .mc-chk').forEach(ch=>{ if(ch.checked) t+=m.items[Number(ch.dataset.i)].importe; });
+  const el=document.getElementById('mc-total'); if(el) el.textContent=fmt(t)+'€';
+  return t;
+}
+function itemCaja(t,id){ return (t==='pago'?DB.pagos:t==='cobro'?DB.cobros:DB.gastos||[]).find(x=>x.id===id); }
+async function guardarMovCaja(){
+  if(_saving){ toast('Procesando…'); return; }
+  const m=window._movCaja; if(!m) return;
+  const sel=[]; document.querySelectorAll('#mo-caja .mc-chk').forEach(ch=>{ if(ch.checked) sel.push(m.items[Number(ch.dataset.i)]); });
+  if(!sel.length){ toast('Marca al menos un movimiento','err'); return; }
+  const fecha=document.getElementById('mc-fecha').value||new Date().toISOString().split('T')[0];
+  const mov={id:uid('CAJA_'),tipo:m.tipo,organizador:m.org,fecha,ref:document.getElementById('mc-ref').value.trim(),
+    importe:Math.round(sel.reduce((s,x)=>s+x.importe,0)*100)/100,items:sel.map(x=>({t:x.t,id:x.id,importe:x.importe})),
+    ts:new Date().toISOString(),por:lsGet('admin_email','')};
+  sel.forEach(x=>{ const it=itemCaja(x.t,x.id); if(!it) return;
+    if(m.tipo==='ingreso'){ it.ingresoId=mov.id; it.ingresoFecha=fecha; } else { it.devolucionId=mov.id; it.devolucionFecha=fecha; } });
+  if(!DB.caja) DB.caja=[];
+  DB.caja.push(mov);
+  log(m.tipo==='ingreso'?'CAJA_INGRESO':'CAJA_DEVOLUCION',m.org+' '+fmt(mov.importe)+'€ ('+sel.length+')');
+  const ok=await saveRemote();
+  if(ok===false){
+    sel.forEach(x=>{ const it=itemCaja(x.t,x.id); if(!it) return; delete it.ingresoId; delete it.ingresoFecha; delete it.devolucionId; delete it.devolucionFecha; });
+    DB.caja=DB.caja.filter(x=>x.id!==mov.id); return;
+  }
+  closeModal('mo-caja'); refrescarPaginaActual();
+  toast((m.tipo==='ingreso'?'Ingreso':'Devolución')+' de '+fmt(mov.importe)+'€ registrado','ok');
+}
+async function deshacerMovCaja(id){
+  const mov=(DB.caja||[]).find(x=>x.id===id); if(!mov) return;
+  if(!confirm('¿Deshacer '+(mov.tipo==='ingreso'?'el ingreso':'la devolución')+' de '+fmt(mov.importe)+'€ del '+fmtD(mov.fecha)+'? Los movimientos volverán a quedar pendientes.')) return;
+  (mov.items||[]).forEach(x=>{ const it=itemCaja(x.t,x.id); if(!it) return;
+    if(mov.tipo==='ingreso'){ delete it.ingresoId; delete it.ingresoFecha; } else { delete it.devolucionId; delete it.devolucionFecha; } });
+  DB.caja=DB.caja.filter(x=>x.id!==id);
+  log('CAJA_DESHACER',mov.tipo+' '+mov.organizador+' '+fmt(mov.importe)+'€');
+  await saveRemote(); refrescarPaginaActual();
+}
+function exportarCajaAsesor(){
+  const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const movRef=id=>{ const m=(DB.caja||[]).find(x=>x.id===id); return m?(m.ref||''):''; };
+  const L=[['Tipo','Fecha','Persona(s) / Concepto','Importe','Método','Dónde está / Pagado por','Estado','Fecha ingreso o devolución','Referencia'].map(q).join(',')];
+  (DB.pagos||[]).forEach(p=>{ const c=custodioDe(p);
+    L.push([ 'Inscripción',p.fecha,etiquetaPago(p),fmt(p.importe).replace('.',','),p.metodo||'',c==='cuenta'?'Cuenta':c,
+      c==='cuenta'?'En cuenta':(p.ingresoId?'Ingresado en cuenta':'Pendiente de ingresar'),p.ingresoFecha||'',movRef(p.ingresoId)].map(q).join(',')); });
+  (DB.cobros||[]).forEach(x=>{ const c=custodioDe(x);
+    L.push([ 'Otro cobro',x.fecha,x.concepto,fmt(x.importe).replace('.',','),x.metodo||'',c==='cuenta'?'Cuenta':c,
+      c==='cuenta'?'En cuenta':(x.ingresoId?'Ingresado en cuenta':'Pendiente de ingresar'),x.ingresoFecha||'',movRef(x.ingresoId)].map(q).join(',')); });
+  (DB.gastos||[]).forEach(g=>{ const c=pagadorDe(g);
+    L.push([ 'Gasto',g.fecha,g.concepto,'-'+fmt(g.importe).replace('.',','),'',c==='cuenta'?'Cuenta':'Adelantado por '+c,
+      c==='cuenta'?'Pagado desde la cuenta':(g.devolucionId?'Devuelto al organizador':'Pendiente de devolver'),g.devolucionFecha||'',movRef(g.devolucionId)].map(q).join(',')); });
+  dlCSV('\ufeff'+L.join('\n'),'movimientos_'+String((DB.config&&DB.config.nombre)||'jornadas').replace(/[^a-z0-9]+/gi,'_')+'.csv');
+}
+function refrescarPaginaActual(){
+  const pg=HIST[HIST.length-1];
+  try{ if(pg) nav(pg,false); else renderPagos(); }catch(e){ try{ renderPagos(); }catch(e2){} }
 }
 
 // Override openModal para inicializar pagos
@@ -7363,6 +7541,7 @@ async function nuevaEdicion(){
   DB.comidas_info={};
   DB.gastos=[];
   DB.cobros=[];
+  DB.caja=[];
   DB.mercadillo=[];
   DB.confra=null;
   DB.confra_apuntados=[];
@@ -9897,7 +10076,7 @@ function renderContabilidad(){
   document.getElementById('tb-gastos').innerHTML=[...DB.gastos].sort((a,b)=>b.fecha?.localeCompare(a.fecha||'')).map(g=>`<div class="conta-row">
     <div class="conta-info">
       <div class="conta-concepto">${g.concepto}</div>
-      <div class="conta-meta">${fmtD(g.fecha)} · <span class="chip chip-blue" style="font-size:10px;padding:1px 6px">${CAT_GASTOS[g.categoria]||g.categoria}</span>${g.notas?` · ${g.notas}`:''}</div>
+      <div class="conta-meta">${fmtD(g.fecha)} · <span class="chip chip-blue" style="font-size:10px;padding:1px 6px">${CAT_GASTOS[g.categoria]||g.categoria}</span>${g.notas?` · ${g.notas}`:''} ${chipCustodio(g,'devolucion')}</div>
     </div>
     <div class="conta-importe" style="color:var(--red)">${Number(g.importe||0).toFixed(2)}€</div>
     <button class="btn btn-xs btn-danger conta-del" onclick="eliminarGasto('${g.id}')">✕</button>
@@ -9907,7 +10086,7 @@ function renderContabilidad(){
   document.getElementById('tb-cobros').innerHTML=[...DB.cobros].sort((a,b)=>b.fecha?.localeCompare(a.fecha||'')).map(c=>`<div class="conta-row">
     <div class="conta-info">
       <div class="conta-concepto">${c.concepto}</div>
-      <div class="conta-meta">${fmtD(c.fecha)}</div>
+      <div class="conta-meta">${fmtD(c.fecha)}${c.metodo?' · '+c.metodo:''} ${chipCustodio(c,'ingreso')}</div>
     </div>
     <div class="conta-importe" style="color:var(--green)">${Number(c.importe||0).toFixed(2)}€</div>
     <button class="btn btn-xs btn-danger conta-del" onclick="eliminarCobro('${c.id}')">✕</button>
@@ -9921,6 +10100,7 @@ function abrirModalGasto(){
   document.getElementById('gs-concepto').value='';
   document.getElementById('gs-imp').value='';
   document.getElementById('gs-notas').value='';
+  document.getElementById('gs-pagador').value='cuenta';
   document.getElementById('mo-gasto').classList.add('open');
 }
 async function guardarGasto(){
@@ -9929,13 +10109,15 @@ async function guardarGasto(){
   const concepto=document.getElementById('gs-concepto').value;
   if(!imp||!concepto){ toast('Concepto e importe obligatorios','err'); return; }
   const id=document.getElementById('gs-id').value||uid('GS_');
-  const g={id,ID:id,fecha:document.getElementById('gs-fecha').value,categoria:document.getElementById('gs-cat').value,concepto,importe:Number(imp),notas:document.getElementById('gs-notas').value,ts:new Date().toISOString()};
+  const g={id,ID:id,fecha:document.getElementById('gs-fecha').value,categoria:document.getElementById('gs-cat').value,concepto,importe:Number(imp),notas:document.getElementById('gs-notas').value,pagadoPor:document.getElementById('gs-pagador').value||'cuenta',ts:new Date().toISOString()};
   const idx=DB.gastos.findIndex(x=>x.id===id);
   if(idx>=0) DB.gastos[idx]=g; else DB.gastos.push(g);
   log('SAVE_GASTO',`${g.categoria}: ${g.concepto} ${g.importe}€`);
   await saveRemote(); closeModal('mo-gasto'); renderContabilidad(); toast('Gasto guardado','ok');
 }
 async function eliminarGasto(id){
+  const gx=(DB.gastos||[]).find(x=>x.id===id);
+  if(gx && gx.devolucionId){ alert('Este gasto ya está incluido en una devolución al organizador. Deshaz primero esa devolución (Pagos → Dinero de la organización).'); return; }
   if(!confirm('¿Eliminar este gasto?')) return;
   DB.gastos=DB.gastos.filter(x=>x.id!==id);
   await saveRemote(); renderContabilidad();
@@ -9947,6 +10129,8 @@ function abrirModalCobro(){
   document.getElementById('cb-concepto').value='';
   document.getElementById('cb-imp').value='';
   document.getElementById('cb-notas').value='';
+  document.getElementById('cb-met').value='transferencia';
+  document.getElementById('cb-cust').value='cuenta';
   document.getElementById('mo-cobro').classList.add('open');
 }
 async function guardarCobro(){
@@ -9955,13 +10139,15 @@ async function guardarCobro(){
   const concepto=document.getElementById('cb-concepto').value;
   if(!imp||!concepto){ toast('Concepto e importe obligatorios','err'); return; }
   const id=document.getElementById('cb-id').value||uid('CB_');
-  const c={id,ID:id,fecha:document.getElementById('cb-fecha').value,concepto,importe:Number(imp),notas:document.getElementById('cb-notas').value,ts:new Date().toISOString()};
+  const c={id,ID:id,fecha:document.getElementById('cb-fecha').value,concepto,importe:Number(imp),notas:document.getElementById('cb-notas').value,metodo:document.getElementById('cb-met').value,custodio:document.getElementById('cb-cust').value||'cuenta',ts:new Date().toISOString()};
   const idx=DB.cobros.findIndex(x=>x.id===id);
   if(idx>=0) DB.cobros[idx]=c; else DB.cobros.push(c);
   log('SAVE_COBRO',`${c.concepto} ${c.importe}€`);
   await saveRemote(); closeModal('mo-cobro'); renderContabilidad(); toast('Cobro guardado','ok');
 }
 async function eliminarCobro(id){
+  const cx=(DB.cobros||[]).find(x=>x.id===id);
+  if(cx && cx.ingresoId){ alert('Este cobro ya está incluido en un ingreso en cuenta. Deshaz primero ese ingreso (Pagos → Dinero de la organización).'); return; }
   if(!confirm('¿Eliminar este cobro?')) return;
   DB.cobros=DB.cobros.filter(x=>x.id!==id);
   await saveRemote(); renderContabilidad();
@@ -10256,53 +10442,9 @@ async function togglePagadoAdmin(pid, checked){
 async function registrarPagoParcialAdmin(pid){
   if(ROLE!=='admin'){ toast('Solo administradores','err'); return; }
   const p=DB.personas.find(x=>(x.ID||x.id||'')===pid); if(!p) return;
-  const tot=Number(p.ImporteTotal||0);
-  const yaPagado=pagadoPor(pid);
-  const falta=Math.max(0,tot-yaPagado);
-  const nombre=p.NombreCompleto||p.Nombre||p.Nick||'persona';
-  const txt=prompt(
-    '💶 Registrar pago — '+nombre+'\n\n'+
-    'Total: '+tot.toFixed(2)+'€\n'+
-    'Ya pagado: '+yaPagado.toFixed(2)+'€\n'+
-    'Pendiente: '+falta.toFixed(2)+'€\n\n'+
-    '¿Cuánto importe quieres registrar ahora? (€)',
-    falta>0?falta.toFixed(2):''
-  );
-  if(txt===null) return; // canceló
-  const importe=Number(String(txt).replace(',','.'));
-  if(!isFinite(importe) || importe<=0){
-    toast('Importe no válido','err'); return;
-  }
-  // Aviso si supera lo debido
-  if(yaPagado+importe > tot+0.01){
-    const total2=yaPagado+importe;
-    if(!confirm('Con este pago, el total cobrado ('+total2.toFixed(2)+'€) supera el importe debido ('+tot.toFixed(2)+'€). ¿Continuar de todas formas?')) return;
-  }
-  const obs=prompt('Nota / método (opcional):','Transferencia');
-  if(obs===null) return; // canceló en este paso
-  const pg={
-    id:uid('PAG_'),
-    personas:pid,
-    importe:importe,
-    metodo:'transferencia',
-    fecha:new Date().toISOString().split('T')[0],
-    obs:obs||'Pago parcial registrado desde panel admin',
-    ts:new Date().toISOString()
-  };
-  pg.ID=pg.id;
-  if(!DB.pagos) DB.pagos=[];
-  DB.pagos.push(pg);
-  log('PAGO_PARCIAL',pid+' +'+importe.toFixed(2)+'€');
-  const ok=await saveRemote();
-  if(ok){
-    renderPersonas();
-    const nuevoTotal=yaPagado+importe;
-    const restante=Math.max(0,tot-nuevoTotal);
-    toast('Pago de '+importe.toFixed(2)+'€ registrado. '+(restante>0?'Falta '+restante.toFixed(2)+'€':'PAGADO COMPLETO ✓'),'ok');
-  } else {
-    DB.pagos.pop(); // revertir si falló el guardado remoto
-    renderPersonas();
-  }
+  const falta=Math.max(0,Number(p.ImporteTotal||0)-pagadoPor(pid));
+  // Formulario de pago relleno: así se indica el método y quién tiene el dinero
+  abrirModalPago({personas:pid, importe:falta>0?falta.toFixed(2):'', obs:'Pago registrado desde Personas'});
 }
 
 // ─── EXPORT CSV ────────────────────────────────────────
