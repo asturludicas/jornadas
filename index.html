@@ -1063,6 +1063,17 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
           <p style="font-size:12px;color:var(--ink3)">A esa hora el formulario se abre solo y en la web el botón de la cuenta atrás pasa a "Inscríbete". Hasta entonces el enlace del formulario no se publica en ningún sitio.</p>
         </div>
 
+        <!-- Datos de pago de la edición -->
+        <div class="card">
+          <div class="card-hd"><span class="card-title">Datos de pago</span></div>
+          <p style="font-size:13px;color:var(--ink3);margin-bottom:12px">Salen en la ficha de cada inscrito con pago pendiente y en el correo de recordatorio de pago. Mientras no haya IBAN, la app solo dice que los datos se enviarán por correo.</p>
+          <div class="form-grid">
+            <div class="fg"><label>IBAN de la cuenta</label><input type="text" id="cfg-pago-iban" placeholder="ES00 0000 0000 0000 0000 0000" oninput="saveConfigDebounced()"></div>
+            <div class="fg"><label>Titular</label><input type="text" id="cfg-pago-titular" placeholder="Nombre de la empresa" oninput="saveConfigDebounced()"></div>
+          </div>
+          <div class="fg"><label>Plazo de pago</label><input type="text" id="cfg-pago-plazo" placeholder="del 1 al 15 de febrero de 2027" oninput="saveConfigDebounced()"></div>
+        </div>
+
         <!-- Correos automáticos de inscripción -->
         <div class="card">
           <div class="card-hd"><span class="card-title">Correos de inscripción</span></div>
@@ -2096,7 +2107,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 135; // se incrementa con cada versión desplegada
+const APP_VERSION = 136; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -4854,6 +4865,8 @@ function renderConfig(){
     if(!v){ el.value=''; return; } const f=new Date(v); const z=n=>String(n).padStart(2,'0');
     el.value = isNaN(f) ? '' : f.getFullYear()+'-'+z(f.getMonth()+1)+'-'+z(f.getDate())+'T'+z(f.getHours())+':'+z(f.getMinutes()); })();
   cargarPlantillas();
+  { const pg=DB.config.pago||{}; const set=(id,v)=>{ const el=document.getElementById(id); if(el) el.value=v||''; };
+    set('cfg-pago-iban',pg.iban); set('cfg-pago-titular',pg.titular); set('cfg-pago-plazo',pg.plazo); }
   document.getElementById('cfg-pass-inscritos').value=DB.config.inscritoPass||CFG.INSCRITO_PASS||'';
   // Toggle acceso
   const togAcceso=document.getElementById('tog-acceso');
@@ -4875,6 +4888,9 @@ function toggleAcceso(val){
   saveRemote();
   toast(val?'⚠ Acceso abierto — cualquier email puede entrar':'✅ Acceso cerrado — solo inscritos','ok');
 }
+let _cfgTimer=null;
+function saveConfigDebounced(){ clearTimeout(_cfgTimer); _cfgTimer=setTimeout(saveConfig,700); }
+function datosPago(){ const pg=(DB.config&&DB.config.pago)||{}; return {iban:String(pg.iban||'').trim(),titular:String(pg.titular||'').trim(),plazo:String(pg.plazo||'').trim()}; }
 async function saveConfig(){
   DB.config.nombre=document.getElementById('cfg-nombre').value;
   DB.config.fechas=document.getElementById('cfg-fechas').value;
@@ -4890,6 +4906,8 @@ async function saveConfig(){
   DB.config.formularioInscripcion=document.getElementById('cfg-form').value.trim();
   { const v=(document.getElementById('cfg-apertura')||{}).value; const f=v?new Date(v):null; DB.config.aperturaInscripciones = f&&!isNaN(f) ? f.toISOString() : ''; }
   DB.config.inscritoPass=document.getElementById('cfg-pass-inscritos').value.trim()||CFG.INSCRITO_PASS;
+  { const g=id=>((document.getElementById(id)||{}).value||'').trim();
+    DB.config.pago={iban:g('cfg-pago-iban'),titular:g('cfg-pago-titular'),plazo:g('cfg-pago-plazo')}; }
   document.getElementById('sb-name').textContent=DB.config.nombre||CFG.EVENTO;
   await saveRemote();
   toast('Configuración guardada','ok');
@@ -5175,10 +5193,12 @@ function renderPortal(){
         </div>
       </div>
       <div style="background:rgba(255,255,255,.08);border-radius:10px;padding:12px;font-size:13px;color:#e2e8f0;line-height:1.6">
-        <div style="font-weight:700;color:#fff;margin-bottom:6px">📱 Realiza la transferencia:</div>
-        <div>🏦 IBAN: <strong style="color:#fbbf24;font-family:monospace;letter-spacing:.05em">ES18 1465 0360 19 1760177551</strong></div>
-        <div>📝 Concepto: <strong style="color:#fbbf24">AsturLúdicas ${ME?.NombreCompleto || ((ME?.Nombre||'')+' '+(ME?.Apellidos||'')).trim() || ME?.Nick || ''}</strong></div>
-        <div>👤 Titular: <strong style="color:#fbbf24">Daniel Méndez-Bonito</strong></div>
+        ${(()=>{ const dp=datosPago(); const plazo=dp.plazo?`<div style="margin-bottom:6px">📅 Plazo de pago: <strong style="color:#fbbf24">${esc(dp.plazo)}</strong></div>`:'';
+          if(!dp.iban) return plazo+'<div>Te enviaremos los datos de pago por correo.</div>';
+          return plazo+`<div style="font-weight:700;color:#fff;margin-bottom:6px">📱 Realiza la transferencia:</div>
+        <div>🏦 IBAN: <strong style="color:#fbbf24;font-family:monospace;letter-spacing:.05em">${esc(dp.iban)}</strong></div>
+        <div>📝 Concepto: <strong style="color:#fbbf24">AsturLúdicas ${esc(ME?.NombreCompleto || ((ME?.Nombre||'')+' '+(ME?.Apellidos||'')).trim() || ME?.Nick || '')}</strong></div>
+        ${dp.titular?`<div>👤 Titular: <strong style="color:#fbbf24">${esc(dp.titular)}</strong></div>`:''}`; })()}
       </div>
     </div>`;
     abPago.innerHTML = bannerPago + (abPago.innerHTML||'');
@@ -9097,6 +9117,7 @@ async function enviarRecordatoriosPago(){
   var muestra=pendientes.slice(0,5).map(function(p){return p.NombreCompleto||p.Nombre||p.Nick||p.Email||'?';}).join(', ');
   var resto=pendientes.length>5?(' y '+(pendientes.length-5)+' más'):'';
   var avisoSinEmail = sinEmail.length ? ('\n\n⚠ '+sinEmail.length+' sin email (no recibirán nada): '+sinEmail.slice(0,3).join(', ')+(sinEmail.length>3?'...':'')) : '';
+  if(!datosPago().iban){ alert('Antes de enviar el recordatorio, pon el IBAN de la cuenta en Configuración → Datos de pago.'); return; }
   if(!confirm(
     'Se abrirá tu cliente de correo con un email a '+emails.length+' destinatario'+(emails.length>1?'s en BCC':'')+
     ' (correspondientes a '+pendientes.length+' inscritos pendientes):\n\n'+
@@ -9109,9 +9130,10 @@ async function enviarRecordatoriosPago(){
     'Hola,\n\n'+
     'Te escribimos desde la organización de las Jornadas AsturLúdicas. Según nuestros registros tu inscripción aún tiene pago pendiente. '+
     'Puedes consultar el importe exacto que falta entrando en la app (apartado "Estado de pago" de tu ficha).\n\n'+
+    (datosPago().plazo?'Plazo de pago: '+datosPago().plazo+'.\n\n':'')+
     'Datos para la transferencia:\n'+
-    '• IBAN: ES18 1465 0360 19 1760177551\n'+
-    '• Titular: Daniel Méndez-Bonito\n'+
+    '• IBAN: '+datosPago().iban+'\n'+
+    (datosPago().titular?'• Titular: '+datosPago().titular+'\n':'')+
     '• Concepto: AsturLúdicas + tu nombre y apellidos\n\n'+
     'Si has hecho la transferencia en los últimos días puede que aún no se haya registrado: en ese caso ignora este aviso, ¡gracias!\n\n'+
     'Un saludo,\nLa organización de AsturLúdicas'
@@ -10747,7 +10769,7 @@ function htmlEstadoFormulario(){
 // ─── Plantillas de correo (fuera de la edición: /inscripciones_plantillas) ───
 const PLANTILLAS_DEF = {
   aceptadaAsunto:'Plaza confirmada — AsturLúdicas',
-  aceptadaTexto:'Hola {nombre}:\n\nTu inscripción en AsturLúdicas está confirmada.\n\nPersonas: {grupo}\nModalidad: {modalidad}\nImporte por persona: {importe} €\nTotal a pagar: {total} €\n\nPara completar la inscripción, haz una transferencia de {total} € a:\nIBAN: ES18 1465 0360 19 1760177551\nTitular: Daniel Méndez-Bonito\nConcepto: AsturLúdicas {nombre_completo}\n\nYa puedes entrar en la app de las jornadas:\nhttps://asturludicas.github.io/jornadas/\nEmail: {email}\nContraseña: {contraseña}\n\nUn saludo,\nLa organización de AsturLúdicas',
+  aceptadaTexto:'Hola {nombre}:\n\nTu inscripción en AsturLúdicas está confirmada.\n\nPersonas: {grupo}\nModalidad: {modalidad}\nImporte por persona: {importe} €\nTotal a pagar: {total} €\n\nEl pago se hace por transferencia del 1 al 15 de febrero de 2027. Unos días antes os enviaremos los datos bancarios. Si prefieres pagar antes, escríbenos y lo gestionamos contigo.\n\nYa puedes entrar en la app de las jornadas:\nhttps://asturludicas.github.io/jornadas/\nEmail: {email}\nContraseña: {contraseña}\n\nUn saludo,\nLa organización de AsturLúdicas',
   habAsunto:'Reparto de habitaciones — AsturLúdicas',
   habTexto:'Hola {nombre}:\n\nComo vienes a AsturLúdicas con alojamiento, te contamos cómo funciona el reparto de habitaciones.\n\nSe hace desde la app de las jornadas:\nhttps://asturludicas.github.io/jornadas/\nEmail: {email}\nContraseña: {contraseña}\n\nEl reparto se abre el {apertura_habitaciones}. A partir de ese momento entra en la app, ve al apartado de alojamiento y elige tu habitación.\n\nUn saludo,\nLa organización de AsturLúdicas',
   esperaAsunto:'Lista de espera — AsturLúdicas',
