@@ -2107,7 +2107,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 137; // se incrementa con cada versión desplegada
+const APP_VERSION = 138; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -10886,8 +10886,15 @@ async function enviarCorreoUno(id, reenviar, cual){
 }
 const corto = l => { l=l.replace('Habitación ',''); return l.charAt(0).toUpperCase()+l.slice(1); };
 function setFiltroInscripciones(f){ _insFiltro=f; renderInscripciones(); }
-let _insFiltroAloj = '', _insFiltroDia = '';
-function setFiltroInsExtra(cual, v){ if(cual==='aloj') _insFiltroAloj=v; else _insFiltroDia=v; renderInscripciones(); }
+let _insFiltroAloj = '', _insFiltroDia = '', _insFiltroJornada = '';
+function setFiltroInsExtra(cual, v){ if(cual==='aloj') _insFiltroAloj=v; else if(cual==='jornada') _insFiltroJornada=v; else _insFiltroDia=v; renderInscripciones(); }
+// Respuestas extra del formulario (p. ej. preguntas propias de 18XX): [[pregunta, respuesta], …]
+function htmlExtrasInscripcion(d){
+  const ex=(d&&Array.isArray(d.extras))?d.extras.filter(e=>Array.isArray(e)&&e[1]):[];
+  if(!ex.length) return '';
+  return '<div style="font-size:13px;margin-top:8px;padding:8px 10px;border:1px solid var(--border2);border-radius:8px;line-height:1.5">'
+    +ex.map(e=>'<div><span style="color:var(--ink3)">'+esc(e[0])+':</span> '+esc(e[1])+'</div>').join('')+'</div>';
+}
 function renderInscripciones(){
   const el = document.getElementById('inscripciones-content');
   if(!el) return;
@@ -10944,6 +10951,9 @@ function renderInscripciones(){
   const enPestana = todas.filter(x=>(x.estado||'pendiente')===_insFiltro);
   const pasaAloj = (x,k) => !k || tipoPlaza(x.datos.modalidad)===k;
   const pasaDia = (x,k) => !k || diaLlegada(x.datos.modalidad)===k;
+  const jornadasHay = [...new Set(todas.map(x=>String(x.datos.jornada||'').trim()).filter(Boolean))];
+  if(_insFiltroJornada && !jornadasHay.includes(_insFiltroJornada)) _insFiltroJornada='';
+  const pasaJor = (x,k) => !k || String(x.datos.jornada||'').trim()===k;
   const chip = (activo, txt, n, fn) => '<button class="btn btn-xs '+(activo?'btn-primary':'')+'" onclick="'+fn+'">'+txt+' ('+n+')</button>';
   const filtros = enPestana.length ? '<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px">'
     +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span style="font-size:12px;color:var(--ink3);min-width:70px">Alojamiento</span>'
@@ -10952,8 +10962,11 @@ function renderInscripciones(){
     +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span style="font-size:12px;color:var(--ink3);min-width:70px">Llegada</span>'
       +chip(!_insFiltroDia,'Todas',enPestana.filter(x=>pasaAloj(x,_insFiltroAloj)).length,"setFiltroInsExtra('dia','')")
       +DIAS_LLEGADA.map(([k,l])=>chip(_insFiltroDia===k,l,enPestana.filter(x=>pasaAloj(x,_insFiltroAloj)&&pasaDia(x,k)).length,"setFiltroInsExtra('dia','"+k+"')")).join('')+'</div>'
+    +(jornadasHay.length?'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span style="font-size:12px;color:var(--ink3);min-width:70px">Jornada</span>'
+      +chip(!_insFiltroJornada,'Todas',enPestana.filter(x=>pasaAloj(x,_insFiltroAloj)&&pasaDia(x,_insFiltroDia)).length,"setFiltroInsExtra('jornada','')")
+      +jornadasHay.map(j=>chip(_insFiltroJornada===j,esc(j),enPestana.filter(x=>pasaAloj(x,_insFiltroAloj)&&pasaDia(x,_insFiltroDia)&&pasaJor(x,j)).length,"setFiltroInsExtra('jornada',"+esc(JSON.stringify(j))+")")).join('')+'</div>':'')
     +'</div>' : '';
-  const lista = enPestana.filter(x=>pasaAloj(x,_insFiltroAloj) && pasaDia(x,_insFiltroDia));
+  const lista = enPestana.filter(x=>pasaAloj(x,_insFiltroAloj) && pasaDia(x,_insFiltroDia) && pasaJor(x,_insFiltroJornada));
 
   const tarjetas = lista.length ? lista.map(x=>{
     const d = x.datos, ps = personasDeInscripcion(d), tipo = tipoPlaza(d.modalidad);
@@ -10974,17 +10987,18 @@ function renderInscripciones(){
       +'<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">'
       +'<div><div style="font-weight:700;font-size:15px">'+esc(d.nombre)+(d.nick?' (@'+esc(d.nick)+')':'')+'</div>'
       +'<div style="font-size:12px;color:var(--ink3)">'+esc(fecha)+' · '+ps.length+' persona'+(ps.length>1?'s':'')+'</div></div>'
-      +'<span class="chip chip-purple">'+esc(d.modalidad)+'</span></div>'
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap">'+(d.jornada?'<span class="chip chip-blue">'+esc(d.jornada)+'</span>':'')+'<span class="chip chip-purple">'+esc(d.modalidad)+'</span></div></div>'
       +'<div style="font-size:13px;margin:8px 0;line-height:1.6">✉ '+esc(d.email)+(d.telefono?' · ☎ '+esc(d.telefono):'')+(d.ciudad?' · 📍 '+esc(d.ciudad):'')+'</div>'
       +'<div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Nick</th><th>Talla</th><th>Alergias</th><th>Ediciones anteriores</th></tr></thead><tbody>'+filas+'</tbody></table></div>'
       +(d.notas?'<div style="font-size:13px;margin-top:8px;padding:8px 10px;background:var(--accent-l);border-radius:8px">💬 '+esc(d.notas)+'</div>':'')
+      +htmlExtrasInscripcion(d)
       +aviso
       +(x.notaInterna?'<div style="font-size:13px;margin-top:8px;padding:8px 10px;border:1px dashed var(--ink3);border-radius:8px">📝 <b>Nota interna:</b> '+esc(x.notaInterna)+'</div>':'')
       +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'+botones
       +'<button class="btn btn-sm" onclick="editarNotaInscripcion(\''+esc(x.id)+'\')">📝 '+(x.notaInterna?'Editar nota':'Añadir nota')+'</button>'
       +'<button class="btn btn-sm" style="margin-left:auto" title="Borrar de la app (pruebas o duplicados)" onclick="eliminarInscripcion(\''+esc(x.id)+'\')">🗑 Eliminar</button></div>'
       +'</div>';
-  }).join('') : '<div class="card"><p style="text-align:center;color:var(--ink3);padding:12px">No hay inscripciones en este apartado'+((_insFiltroAloj||_insFiltroDia)&&enPestana.length?' con estos filtros':'')+'.</p></div>';
+  }).join('') : '<div class="card"><p style="text-align:center;color:var(--ink3);padding:12px">No hay inscripciones en este apartado'+((_insFiltroAloj||_insFiltroDia||_insFiltroJornada)&&enPestana.length?' con estos filtros':'')+'.</p></div>';
 
   const nIlegibles = Object.values(INSCR||{}).filter(x=>x && x._ilegible).length;
   const ilegibles = nIlegibles ? '<div class="card" style="border-color:var(--red)"><p style="font-size:13px;color:var(--red);font-weight:700">⚠ '+nIlegibles+' inscripción'+(nIlegibles>1?'es':'')+' no se pueden leer con la clave de esta app. Revisa que la propiedad CLAVE_CIFRADO del script sea la de Configuración → Clave para el script.</p></div>' : '';
@@ -11091,6 +11105,8 @@ async function aceptarInscripcion(id){
         TallaCamiseta:limpio(p.talla),
         Alergenos:limpio(p.alergias),
         Observaciones:p.titular?limpio(d.notas):'',
+        Jornada:limpio(d.jornada),
+        OtrasRespuestas:p.titular&&Array.isArray(d.extras)?d.extras.filter(e=>Array.isArray(e)&&e[1]).map(e=>limpio(e[0])+': '+limpio(e[1])).join(' · '):'',
         Ediciones:limpio(p.ediciones),
         EsTitular:p.titular?'SI':'NO',
         GrupoID:gid,
