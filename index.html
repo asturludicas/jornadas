@@ -306,6 +306,7 @@ tbody tr:hover td{background:var(--paper)}
 .chip{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:4px;border:1.5px solid var(--ink);font-size:11px;font-weight:700;white-space:nowrap}
 .chip-blue  {background:var(--accent-l);color:var(--accent)}
 .chip-18xx  {background:#D9F0EE;color:#0B5F63;font-weight:700}
+body.sin-votaciones .solo-votaciones{display:none!important}
 .chip-green {background:var(--green-l);color:var(--green)}
 .chip-amber {background:var(--amber-l);color:var(--amber)}
 .chip-red   {background:var(--red-l);color:var(--red)}
@@ -1069,6 +1070,13 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
           <p style="font-size:12px;color:var(--ink3)">A esa hora el formulario se abre solo y en la web el botón de la cuenta atrás pasa a "Inscríbete". Hasta entonces el enlace del formulario no se publica en ningún sitio.</p>
         </div>
 
+        <!-- Votaciones -->
+        <div class="card">
+          <div class="card-hd"><span class="card-title">Premios y Top Juegos</span></div>
+          <label style="display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer"><input type="checkbox" id="cfg-votaciones" onchange="saveConfigDebounced()"> Activar las votaciones de Premios y Top Juegos en esta edición</label>
+          <p style="font-size:13px;color:var(--ink3);margin-top:8px">Desactivadas, no aparecen en ningún menú, ni avisos, ni ventanas para votar, ni para los inscritos ni para los administradores. Los votos de ediciones anteriores no se tocan.</p>
+        </div>
+
         <!-- Datos de pago de la edición -->
         <div class="card">
           <div class="card-hd"><span class="card-title">Datos de pago</span></div>
@@ -1331,7 +1339,7 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
               <button onclick="nav('confra-peticiones')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🙋</div><div style="font-size:11px;font-weight:700;color:#0ea5e9">Peticiones</div></button>
               <button onclick="nav('confra-llevar')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🎒</div><div style="font-size:11px;font-weight:700;color:#d97706">Juegos que llevo</div></button>
               <button onclick="nav('mercadillo')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🏷</div><div style="font-size:11px;font-weight:700;color:#9333ea">Mercadillo</div></button>
-              <button onclick="nav('topjuegos')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🥇</div><div style="font-size:11px;font-weight:700;color:var(--accent-d)">Top Juegos</div></button>
+              <button class="solo-votaciones" onclick="nav('topjuegos')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🥇</div><div style="font-size:11px;font-weight:700;color:var(--accent-d)">Top Juegos</div></button>
             </div>
           </div>
           <div class="card">
@@ -2113,7 +2121,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 139; // se incrementa con cada versión desplegada
+const APP_VERSION = 140; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -2806,8 +2814,13 @@ const NAV_INSCRITO=[
   {id:'_salir',ico:'↩',label:'Salir', action:'logout()'},
 ];
 
+// Premios y Top Juegos: solo si se activan en Config (por defecto, desactivados)
+const PAGINAS_VOTACION=['premios','topjuegos','premios-admin','topjuegos-admin'];
+function votacionesActivas(){ return !!(DB && DB.config && DB.config.votaciones===true); }
+function aplicarVotaciones(){ document.body.classList.toggle('sin-votaciones', !votacionesActivas()); }
 function buildNav(role){
-  const items=role==='admin'?NAV_ADMIN:NAV_INSCRITO;
+  aplicarVotaciones();
+  const items=(role==='admin'?NAV_ADMIN:NAV_INSCRITO).filter(it=>votacionesActivas()||!PAGINAS_VOTACION.includes(it.id));
   // Sidebar
   let sb='';
   items.forEach(item=>{
@@ -2826,6 +2839,7 @@ function buildNav(role){
 
 function nav(page, pushHist=true){
   if(page==='_salir'){ logout(); return; }
+  if(PAGINAS_VOTACION.includes(page) && !votacionesActivas()) page = ROLE==='admin' ? 'dashboard' : 'mi-ficha';
   if(pushHist && HIST[HIST.length-1]!==page) HIST.push(page);
 
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
@@ -2949,6 +2963,7 @@ function renderDashboard(){
   grupos.forEach(function(grupo){
     menuHTML+='<div class="dashboard-menu-group"><div class="dashboard-menu-label">'+grupo.label+'</div><div class="dashboard-menu-grid">';
     grupo.ids.forEach(function(id){
+      if(PAGINAS_VOTACION.includes(id) && !votacionesActivas()) return;
       var m=menus.find(function(x){return x.id===id;});
       menuHTML+='<button class="dashboard-tile" onclick="nav(\''+m.id+'\')"><span class="dashboard-tile-icon">'+m.ico+'</span><span class="dashboard-tile-label">'+m.label+'</span>'+(m.badge>0?'<span class="dashboard-tile-badge">'+m.badge+'</span>':'')+'</button>';
     });
@@ -4877,6 +4892,7 @@ function renderConfig(){
   cargarPlantillas();
   { const pg=DB.config.pago||{}; const set=(id,v)=>{ const el=document.getElementById(id); if(el) el.value=v||''; };
     set('cfg-pago-iban',pg.iban); set('cfg-pago-titular',pg.titular); set('cfg-pago-plazo',pg.plazo); }
+  { const el=document.getElementById('cfg-votaciones'); if(el) el.checked=votacionesActivas(); }
   document.getElementById('cfg-pass-inscritos').value=DB.config.inscritoPass||CFG.INSCRITO_PASS||'';
   // Toggle acceso
   const togAcceso=document.getElementById('tog-acceso');
@@ -4918,6 +4934,7 @@ async function saveConfig(){
   DB.config.inscritoPass=document.getElementById('cfg-pass-inscritos').value.trim()||CFG.INSCRITO_PASS;
   { const g=id=>((document.getElementById(id)||{}).value||'').trim();
     DB.config.pago={iban:g('cfg-pago-iban'),titular:g('cfg-pago-titular'),plazo:g('cfg-pago-plazo')}; }
+  { const el=document.getElementById('cfg-votaciones'); if(el){ const antes=votacionesActivas(); DB.config.votaciones=el.checked; if(antes!==el.checked) buildNav(ROLE); } }
   document.getElementById('sb-name').textContent=DB.config.nombre||CFG.EVENTO;
   await saveRemote();
   toast('Configuración guardada','ok');
@@ -9222,6 +9239,7 @@ const PREMIOS_CATS = [
 
 function estadoVotacionPremios(){
   // Devuelve 'CERRADA_NO_CONFIG' | 'PRE' | 'ABIERTA' | 'POST'
+  if(!votacionesActivas()) return {estado:'CERRADA_NO_CONFIG'};
   const cfg = DB.premios_config || {};
   if(!cfg.inicio || !cfg.fin) return {estado:'CERRADA_NO_CONFIG'};
   const ahora = Date.now();
@@ -9623,6 +9641,7 @@ async function guardarConfigPremios(){
 // es público: se ve siempre, esté abierta la votación, cerrada o sin abrir.
 
 function estadoTopJuegos(){
+  if(!votacionesActivas()) return {estado:'CERRADA_NO_CONFIG'};
   const cfg = DB.topjuegos_config || {};
   if(!cfg.inicio || !cfg.fin) return {estado:'CERRADA_NO_CONFIG'};
   const ahora = Date.now();
