@@ -305,6 +305,7 @@ tbody tr:hover td{background:var(--paper)}
 /* ─── CHIPS ───────────────────────────────────────────── */
 .chip{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:4px;border:1.5px solid var(--ink);font-size:11px;font-weight:700;white-space:nowrap}
 .chip-blue  {background:var(--accent-l);color:var(--accent)}
+.chip-18xx  {background:#D9F0EE;color:#0B5F63;font-weight:700}
 .chip-green {background:var(--green-l);color:var(--green)}
 .chip-amber {background:var(--amber-l);color:var(--amber)}
 .chip-red   {background:var(--red-l);color:var(--red)}
@@ -803,6 +804,11 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
               <option value="pagado">Pagado</option>
               <option value="parcial">Parcial</option>
               <option value="pendiente">Pendiente</option>
+            </select>
+            <select id="f-jor" onchange="renderPersonas()">
+              <option value="">Jornada</option>
+              <option value="naked">AsturLúdicas Naked</option>
+              <option value="18xx">🚂 18XX Asturias</option>
             </select>
           </div>
           <div class="tbl-wrap">
@@ -2107,7 +2113,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 138; // se incrementa con cada versión desplegada
+const APP_VERSION = 139; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3032,6 +3038,7 @@ function renderPersonas(){
   const fMod=(document.getElementById('f-mod')||{}).value||'';
   const fAloj=(document.getElementById('f-aloj')||{}).value||'';
   const fPago=(document.getElementById('f-pago')||{}).value||'';
+  const fJor=(document.getElementById('f-jor')||{}).value||'';
 
   // Llenar selector modalidades
   const mSel=document.getElementById('f-mod');
@@ -3056,7 +3063,8 @@ function renderPersonas(){
     return(!buscar||txt.includes(buscar.toLowerCase()))
         &&(!fMod||p.Modalidad===fMod)
         &&(!fAloj||noches(p)===fAloj)
-        &&(!fPago||estadoPago(p)===fPago);
+        &&(!fPago||estadoPago(p)===fPago)
+        &&(!fJor||(fJor==='18xx')===es18xx(p.Jornada));
   });
 
   document.getElementById('personas-count').textContent=`(${lista.length})`;
@@ -3072,13 +3080,15 @@ function renderPersonas(){
     const naloj=noches(p);
     const alojChip=naloj==='jueves-domingo'?'<span class="chip chip-purple">Jue→Dom</span>':naloj==='viernes-domingo'?'<span class="chip chip-blue">Vie→Dom</span>':'<span class="chip chip-gray">Sin aloj.</span>';
     const inactivo=p.Activo==='FALSE';
-    return `<tr style="${inactivo?'opacity:.45':''}">
+    const x18=es18xx(p.Jornada);
+    return `<tr style="${inactivo?'opacity:.45;':''}${x18?'background:#EEF8F7;box-shadow:inset 5px 0 0 '+COLOR_18XX:''}">
       <td><div style="display:flex;align-items:center;gap:7px">${inactivo?'<span class="chip" style="background:var(--amber);color:#fff;font-size:9px">BAJA</span>':''}
         <span class="gdot" style="background:${gc}"></span>
         <div class="av" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${av(p.Nombre||p.NombreCompleto||'')}</div>
         <div>
           <div style="font-weight:600;font-size:13px">${(p.NombreCompleto&&p.NombreCompleto.trim()&&!p.NombreCompleto.includes('undefined'))?p.NombreCompleto:(`${p.Nombre||''} ${p.Apellidos||''}`).trim()}</div>
           ${p.Nick?`<div style="font-size:11px;color:var(--ink3)">@${p.Nick}</div>`:''}
+          ${x18?'<div style="margin-top:2px"><span class="chip chip-18xx" style="font-size:10px">🚂 18XX</span></div>':''}
           ${p.GrupoID&&p.EsTitular!=='SI'?`<div style="font-size:10px;color:var(--ink3);font-style:italic">Acomp. de: ${(()=>{const t=DB.personas.find(x=>(x.ID||x.id||'')!==pid&&(x.GrupoID||'')===p.GrupoID&&x.EsTitular==='SI');return t?(t.NombreCompleto||t.Nombre||'titular'):p.GrupoID;})()}</div>`:''}
         </div></div></td>
       <td style="font-size:12px"><div>${p.Modalidad||'—'}</div><div style="margin-top:2px">${alojChip}</div></td>
@@ -10888,6 +10898,10 @@ const corto = l => { l=l.replace('Habitación ',''); return l.charAt(0).toUpperC
 function setFiltroInscripciones(f){ _insFiltro=f; renderInscripciones(); }
 let _insFiltroAloj = '', _insFiltroDia = '', _insFiltroJornada = '';
 function setFiltroInsExtra(cual, v){ if(cual==='aloj') _insFiltroAloj=v; else if(cual==='jornada') _insFiltroJornada=v; else _insFiltroDia=v; renderInscripciones(); }
+// Inscritos de 18XX Asturias (comparten sala con Naked): se marcan en verde azulado
+const COLOR_18XX = '#0E7C86';
+function es18xx(v){ return /18\s*xx/i.test(String(v||'')); }
+function chipJornada(v){ if(!v) return ''; return es18xx(v) ? '<span class="chip chip-18xx">🚂 '+esc(v)+'</span>' : '<span class="chip chip-blue">'+esc(v)+'</span>'; }
 // Respuestas extra del formulario (p. ej. preguntas propias de 18XX): [[pregunta, respuesta], …]
 function htmlExtrasInscripcion(d){
   const ex=(d&&Array.isArray(d.extras))?d.extras.filter(e=>Array.isArray(e)&&e[1]):[];
@@ -10983,11 +10997,11 @@ function renderInscripciones(){
         +(est!=='rechazada'?'<button class="btn btn-sm btn-danger" onclick="cambiarEstadoInscripcion(\''+esc(x.id)+'\',\'rechazada\')">Rechazar</button>':'')
         +(est!=='pendiente'?'<button class="btn btn-sm" onclick="cambiarEstadoInscripcion(\''+esc(x.id)+'\',\'pendiente\')">Volver a pendiente</button>':'')
         +(est==='espera'?chipCorreo(x):'');
-    return '<div class="card" style="margin-bottom:12px">'
+    return '<div class="card" style="margin-bottom:12px'+(es18xx(d.jornada)?';border-left:6px solid '+COLOR_18XX:'')+'">'
       +'<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">'
       +'<div><div style="font-weight:700;font-size:15px">'+esc(d.nombre)+(d.nick?' (@'+esc(d.nick)+')':'')+'</div>'
       +'<div style="font-size:12px;color:var(--ink3)">'+esc(fecha)+' · '+ps.length+' persona'+(ps.length>1?'s':'')+'</div></div>'
-      +'<div style="display:flex;gap:6px;flex-wrap:wrap">'+(d.jornada?'<span class="chip chip-blue">'+esc(d.jornada)+'</span>':'')+'<span class="chip chip-purple">'+esc(d.modalidad)+'</span></div></div>'
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap">'+chipJornada(d.jornada)+'<span class="chip chip-purple">'+esc(d.modalidad)+'</span></div></div>'
       +'<div style="font-size:13px;margin:8px 0;line-height:1.6">✉ '+esc(d.email)+(d.telefono?' · ☎ '+esc(d.telefono):'')+(d.ciudad?' · 📍 '+esc(d.ciudad):'')+'</div>'
       +'<div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Nick</th><th>Talla</th><th>Alergias</th><th>Ediciones anteriores</th></tr></thead><tbody>'+filas+'</tbody></table></div>'
       +(d.notas?'<div style="font-size:13px;margin-top:8px;padding:8px 10px;background:var(--accent-l);border-radius:8px">💬 '+esc(d.notas)+'</div>':'')
