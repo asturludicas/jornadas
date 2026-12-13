@@ -2140,7 +2140,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 147; // se incrementa con cada versión desplegada
+const APP_VERSION = 148; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3111,7 +3111,7 @@ function renderPersonas(){
         &&(!fMod||p.Modalidad===fMod)
         &&(!fAloj||noches(p)===fAloj)
         &&(!fPago||estadoPago(p)===fPago)
-        &&(!fJor||(fJor==='18xx')===es18xx(p.Jornada));
+        &&(!fJor||(fJor==='18xx')===es18xx(jornadaDe(p)));
   });
 
   document.getElementById('personas-count').textContent=`(${lista.length})`;
@@ -3127,7 +3127,7 @@ function renderPersonas(){
     const naloj=noches(p);
     const alojChip=naloj==='jueves-domingo'?'<span class="chip chip-purple">Jue→Dom</span>':naloj==='viernes-domingo'?'<span class="chip chip-blue">Vie→Dom</span>':'<span class="chip chip-gray">Sin aloj.</span>';
     const inactivo=p.Activo==='FALSE';
-    const x18=es18xx(p.Jornada);
+    const x18=es18xx(jornadaDe(p));
     return `<tr class="${x18?'fila-18xx':''}" style="${inactivo?'opacity:.45;':''}">
       <td><div style="display:flex;align-items:center;gap:7px">${inactivo?'<span class="chip" style="background:var(--amber);color:#fff;font-size:9px">BAJA</span>':''}
         <span class="gdot" style="background:${gc}"></span>
@@ -10051,7 +10051,10 @@ function renderTallas(){
   conTalla.forEach(p=>{ const t=p.TallaCamiseta; cnt[t]=(cnt[t]||0)+1; });
   extras.forEach(e=>{ const t=e.talla; if(t) cnt[t]=(cnt[t]||0)+1; });
   // Resumen visual
+  Object.keys(cnt).forEach(t=>{ if(!orden.includes(t)) orden.splice(orden.length-1,0,t); });   // 3XL, 4XL… también cuentan
   const tallasOrdenadas=orden.filter(t=>t&&cnt[t]);
+  const de18=conTalla.filter(p=>es18xx(jornadaDe(p)));
+  const cnt18={}; de18.forEach(p=>{ cnt18[p.TallaCamiseta]=(cnt18[p.TallaCamiseta]||0)+1; });
   const totalCamisetas=conTalla.length+extras.length;
   const totalPersonas=conTalla.length+sinTalla.length;
   document.getElementById('tallas-resumen').innerHTML=`
@@ -10075,6 +10078,7 @@ function renderTallas(){
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
       ${tallasOrdenadas.map(t=>`<span class="chip chip-purple" style="font-size:13px;padding:5px 12px">${t}: <strong>${cnt[t]}</strong></span>`).join('')}
     </div>
+    ${de18.length?`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span class="chip chip-18xx">🚂 De ellas, 18XX Asturias: ${de18.length}</span>${orden.filter(t=>t&&cnt18[t]).map(t=>`<span class="chip chip-18xx" style="font-weight:600">${t}: <strong>${cnt18[t]}</strong></span>`).join('')}</div>`:''}
     <p style="font-size:12px;color:var(--ink3)">Total camisetas a pedir: <strong>${totalCamisetas}</strong> · ${conTalla.length} de inscritos activos${extras.length?` · <strong>${extras.length}</strong> extra`:''} · ${sinTalla.length} sin talla</p>`;
 
   // Bloque de extras
@@ -10101,8 +10105,8 @@ function renderTallas(){
     const ia=orden.indexOf(a.TallaCamiseta||''), ib=orden.indexOf(b.TallaCamiseta||'');
     return (ia===-1?99:ia)-(ib===-1?99:ib);
   });
-  document.getElementById('tb-tallas').innerHTML=sorted.map(p=>`<tr>
-    <td style="font-weight:500">${p.NombreCompleto||p.Nombre||''}</td>
+  document.getElementById('tb-tallas').innerHTML=sorted.map(p=>`<tr class="${es18xx(jornadaDe(p))?'fila-18xx':''}">
+    <td style="font-weight:500">${p.NombreCompleto||p.Nombre||''}${es18xx(jornadaDe(p))?' <span class="chip chip-18xx">🚂 18XX</span>':''}</td>
     <td style="color:var(--ink3)">${p.Nick?'@'+p.Nick:'—'}</td>
     <td>${p.TallaCamiseta?`<span class="chip chip-purple" style="font-size:13px;padding:4px 12px">${p.TallaCamiseta}</span>`:'<span class="chip chip-red">Sin talla</span>'}</td>
     <td style="font-size:12px;color:var(--ink3)">${p.Modalidad||'—'}</td>
@@ -10628,12 +10632,22 @@ async function descifrarInscripciones(){
   }
 }
 // Personas aceptadas con una versión anterior (sin el campo Jornada): se rellena desde su inscripción
-function rellenarJornadaPersonas(){
+function jornadaDe(p){
+  if(!p) return '';
+  if(p.Jornada) return p.Jornada;
+  const x = INSCR && p.InscripcionID && INSCR[p.InscripcionID];
+  return (x && x.datos && x.datos.jornada) || '';
+}
+async function rellenarJornadaPersonas(){
+  let n = 0;
   (DB.personas||[]).forEach(p=>{
     if(!p || p.Jornada || !p.InscripcionID) return;
     const x = INSCR && INSCR[p.InscripcionID];
-    if(x && x.datos && x.datos.jornada) p.Jornada = limpio(x.datos.jornada);
+    if(x && x.datos && x.datos.jornada){ p.Jornada = limpio(x.datos.jornada); n++; }
   });
+  // Se guarda para que no se pierda con la siguiente actualización desde el servidor
+  if(n && ROLE==='admin'){ try{ await saveRemote(); }catch(e){} }
+  if(n){ const pg=HIST[HIST.length-1]; if(pg==='personas') renderPersonas(); if(pg==='tallas') renderTallas(); }
 }
 async function cargarInscripciones(){
   try{
@@ -10641,7 +10655,7 @@ async function cargarInscripciones(){
     if(r.ok) INSCR = (await r.json()) || {};
     if(m.ok) INSCR_META = await m.json();
     await descifrarInscripciones();
-    rellenarJornadaPersonas();
+    await rellenarJornadaPersonas();
   }catch(e){ console.warn('Inscripciones:', e); }
   if(_insConocidas===null) _insConocidas = new Set(Object.keys(INSCR||{}));
   actualizarBadgeInscripciones();
