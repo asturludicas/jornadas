@@ -83,6 +83,9 @@ function tieneAlojamiento(p) {
   if (sinAlojamientoModalidad(m)) return false;
   return m.includes('jueves') || m.includes('viernes');
 }
+function corregirModalidadesBilingues(){
+  (DB.personas||[]).forEach(p=>{ if(p&&p.Modalidad&&String(p.Modalidad).indexOf(' / ')>=0) p.Modalidad=soloEs(p.Modalidad); });
+}
 function noches(p) {
   // Override manual del admin (permite meter a alguien de jueves en habitación viernes-dom, etc.)
   const override = String(p.AlojNoches||'').trim();
@@ -1906,6 +1909,7 @@ function iniciarListenerFirebase(){
           if(n[k]!==undefined) DB[k]=n[k];
         });
         if(msg.path==='/') vaciarClavesAusentes(n);
+        corregirModalidadesBilingues();
         // Re-inyectar personajes fijos en memoria (limpieza robusta)
         DB.personas=(DB.personas||[]).filter(p=>{
           if(p._esInvitado||p._esOrganizador) return false;
@@ -2056,6 +2060,7 @@ async function loadRemote(){
   const r=await jbGet();
   if(r&&r._jornadas){
     Object.assign(DB,r._jornadas);
+    corregirModalidadesBilingues();
     vaciarClavesAusentes(r._jornadas);
     lsSet('jdb',DB);
   } else {
@@ -2122,7 +2127,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 141; // se incrementa con cada versión desplegada
+const APP_VERSION = 142; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -10563,7 +10568,7 @@ async function descifrarInscripciones(){
     if(x.c){
       if(_cacheIns[x.c]){ x.datos = _cacheIns[x.c]; delete x._ilegible; }
       else if(ADMIN_K){
-        try{ const d = JSON.parse(await descifrarCon(ADMIN_K, x.c)); _cacheIns[x.c] = d; x.datos = d; delete x._ilegible; }
+        try{ const d = datosSoloEspanol(JSON.parse(await descifrarCon(ADMIN_K, x.c))); _cacheIns[x.c] = d; x.datos = d; delete x._ilegible; }
         catch(e){ delete x.datos; x._ilegible = true; }
       } else { delete x.datos; x._ilegible = true; }
     }
@@ -10974,6 +10979,26 @@ const COLOR_18XX = '#0E7C86';
 function es18xx(v){ return /18\s*xx/i.test(String(v||'')); }
 function chipJornada(v){ if(!v) return ''; return es18xx(v) ? '<span class="chip chip-18xx">🚂 '+esc(v)+'</span>' : '<span class="chip chip-blue">'+esc(v)+'</span>'; }
 // Respuestas extra del formulario (p. ej. preguntas propias de 18XX): [[pregunta, respuesta], …]
+// El formulario va en español e inglés ("Texto / Text"): en la app solo se enseña el español
+function soloEs(v){
+  const t=String(v==null?'':v);
+  if(t.indexOf(' / ')<0) return t;
+  const es=t.split(' / ')[0].trim();
+  const precio=t.match(/\(\s*\d+(?:[.,]\d+)?\s*€\s*\)\s*$/);
+  return (precio && es.indexOf('€')<0) ? es+' '+precio[0].trim() : es;
+}
+function soloEsOpciones(v){ return String(v==null?'':v).split(' | ').map(soloEs).join(' | '); }
+function datosSoloEspanol(d){
+  if(!d||typeof d!=='object') return d;
+  ['modalidad','jornada','ediciones'].forEach(k=>{ if(d[k]) d[k]=soloEsOpciones(d[k]); });
+  (d.acompanantes||[]).forEach(a=>{ if(a&&a.ediciones) a.ediciones=soloEsOpciones(a.ediciones); });
+  if(Array.isArray(d.extras)) d.extras=d.extras.map(e=>{
+    if(!Array.isArray(e)) return e;
+    const bilingue=String(e[0]||'').indexOf(' / ')>=0;   // pregunta nuestra en dos idiomas: sus opciones también
+    return [soloEs(e[0]), bilingue?soloEsOpciones(e[1]):e[1]];
+  });
+  return d;
+}
 function htmlExtrasInscripcion(d){
   const ex=(d&&Array.isArray(d.extras))?d.extras.filter(e=>Array.isArray(e)&&e[1]):[];
   if(!ex.length) return '';
