@@ -2127,7 +2127,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 142; // se incrementa con cada versión desplegada
+const APP_VERSION = 143; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -11091,7 +11091,8 @@ function renderInscripciones(){
       +(yaEnLaApp(d.email,p.nombre)?' <span class="chip chip-amber">Ya en la app</span>':'')+'</td><td>'+esc(p.nick)+'</td><td>'+esc(p.talla)+'</td><td>'+esc(p.alergias)+'</td><td>'+htmlEdiciones(p.ediciones)+'</td></tr>').join('');
     const est = x.estado||'pendiente';
     const botones = est==='aceptada'
-      ? '<span class="chip chip-green">Aceptada'+(x.decision&&x.decision.ts?' · '+new Date(x.decision.ts).toLocaleDateString('es-ES'):'')+'</span>'+chipCorreo(x)+chipCorreoHab(x)
+      ? '<span class="chip chip-green">Aceptada'+(x.decision&&x.decision.ts?' · '+new Date(x.decision.ts).toLocaleDateString('es-ES'):'')+'</span>'
+        +(x.modalidadAsignada?'<span class="chip chip-amber">Aceptada como: '+esc(x.modalidadAsignada)+'</span>':'')+chipCorreo(x)+chipCorreoHab(x)
       : '<button class="btn btn-sm btn-primary" onclick="aceptarInscripcion(\''+esc(x.id)+'\')">✓ Aceptar grupo</button>'
         +(est!=='espera'?'<button class="btn btn-sm" onclick="cambiarEstadoInscripcion(\''+esc(x.id)+'\',\'espera\')">Lista de espera</button>':'')
         +(est!=='rechazada'?'<button class="btn btn-sm btn-danger" onclick="cambiarEstadoInscripcion(\''+esc(x.id)+'\',\'rechazada\')">Rechazar</button>':'')
@@ -11181,15 +11182,68 @@ async function cambiarEstadoInscripcion(id, estado){
   }catch(e){ toast('No se pudo cambiar el estado: '+e.message,'err'); }
 }
 let _aceptando = false;
+// Alternativas que marcó en el formulario ("Si lo que pides no está disponible…")
+function alternativasInscripcion(d){
+  const e = (Array.isArray(d.extras)?d.extras:[]).find(e=>Array.isArray(e) && /^si lo que pides no est/i.test(String(e[0]||'')));
+  if(!e || !e[1]) return {lista:[], prefiereEsperar:false};
+  const partes = String(e[1]).split(' | ').map(t=>t.trim()).filter(Boolean);
+  return { lista: partes.filter(t=>/€/.test(t)), prefiereEsperar: partes.some(t=>/^ninguna/i.test(t)) };
+}
+// Todas las modalidades conocidas (las de las inscripciones y sus alternativas), sin repetir
+function modalidadesConocidas(){
+  const set = new Set();
+  Object.values(INSCR||{}).forEach(x=>{ const d=x&&x.datos; if(!d) return; if(d.modalidad) set.add(d.modalidad); alternativasInscripcion(d).lista.forEach(m=>set.add(m)); });
+  return [...set].sort((a,b)=>a.localeCompare(b,'es'));
+}
+// Ventana cuando la modalidad pedida está llena: resuelve con la modalidad elegida, 'espera' o null
+function elegirModalidadAlAceptar(d, n, noCabe){
+  return new Promise(res=>{
+    const alt = alternativasInscripcion(d);
+    const otras = modalidadesConocidas().filter(m=>m!==d.modalidad && !alt.lista.includes(m));
+    const fila = (m, marcada, etiqueta)=>{
+      const nc = avisoCabeGrupo(m, n);
+      return '<label style="display:flex;gap:8px;align-items:flex-start;padding:8px;border:1px solid var(--border2);border-radius:8px;margin-bottom:6px;cursor:pointer">'
+        +'<input type="radio" name="mod-elegir" value="'+esc(m)+'"'+(marcada?' checked':'')+' style="margin-top:3px">'
+        +'<span style="flex:1"><strong>'+esc(m)+'</strong>'+(etiqueta?' <span style="font-size:11px;color:var(--ink3)">'+etiqueta+'</span>':'')
+        +'<br><span style="font-size:12px;color:'+(nc?'var(--red)':'var(--green)')+'">'+(nc?'⚠ '+esc(nc):'✓ Hay sitio')+'</span></span></label>';
+    };
+    const primeraConSitio = alt.lista.find(m=>!avisoCabeGrupo(m,n));
+    const o = document.createElement('div');
+    o.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+    o.innerHTML='<div style="background:var(--paper,#fff);color:var(--ink,#111);border:2px solid var(--ink,#111);border-radius:14px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:20px;box-shadow:4px 4px 0 var(--ink,#111)">'
+      +'<h3 style="margin:0 0 6px">La modalidad que pidió está llena</h3>'
+      +'<p style="font-size:13px;line-height:1.5;margin:0 0 12px">'+esc(d.nombre)+(n>1?' ('+n+' personas)':'')+' pidió <strong>'+esc(d.modalidad)+'</strong>.<br><span style="color:var(--red)">⚠ '+esc(noCabe)+'.</span></p>'
+      +(alt.lista.length
+          ? '<div style="font-size:12px;font-weight:700;color:var(--ink3);text-transform:uppercase;margin:4px 0 6px">Le valen también (lo marcó en el formulario)</div>'+alt.lista.map(m=>fila(m, m===primeraConSitio)).join('')
+          : '<p style="font-size:13px;margin:0 0 8px;padding:8px 10px;background:var(--amber-l);border-radius:8px">'+(alt.prefiereEsperar?'Marcó que <strong>prefiere esperar</strong> a la que pidió.':'No marcó ninguna alternativa.')+' Si se la cambias, avísale antes.</p>')
+      +(otras.length?'<details style="margin:6px 0 10px"'+(alt.lista.length?'':' open')+'><summary style="cursor:pointer;font-size:13px">Otras modalidades</summary><div style="margin-top:6px">'+otras.map(m=>fila(m,false)).join('')+'</div></details>':'')
+      +'<div style="font-size:12px;font-weight:700;color:var(--ink3);text-transform:uppercase;margin:8px 0 6px">O bien</div>'
+      +fila(d.modalidad, !primeraConSitio, '(la que pidió, aunque supere lo configurado)')
+      +'<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px">'
+      +'<button class="btn" id="me-no">Cancelar</button><button class="btn" id="me-esp">Lista de espera</button><button class="btn btn-primary" id="me-si">Aceptar con la marcada</button></div></div>';
+    document.body.appendChild(o);
+    const fin = v=>{ o.remove(); res(v); };
+    o.querySelector('#me-no').onclick = ()=>fin(null);
+    o.querySelector('#me-esp').onclick = ()=>fin('espera');
+    o.querySelector('#me-si').onclick = ()=>{ const r=o.querySelector('input[name="mod-elegir"]:checked'); if(r) fin(r.value); };
+  });
+}
 async function aceptarInscripcion(id){
   if(_aceptando) return;
   const x = INSCR[id]; if(!x || !x.datos) return;
   if(x.estado==='aceptada'){ toast('Esta inscripción ya está aceptada','err'); return; }
-  const d = x.datos, ps = personasDeInscripcion(d), tipo = tipoPlaza(d.modalidad);
-  const noCabe = avisoCabeGrupo(d.modalidad, ps.length);
-  let msg = '¿Aceptar a '+d.nombre+(ps.length>1?' y su grupo ('+ps.length+' personas)':'')+'?\n\nModalidad: '+d.modalidad;
-  if(noCabe) msg += '\n\n⚠ '+noCabe+'. Si aceptas, se superará lo configurado (es orientativo: el reparto real lo hacéis en Alojamiento).';
-  if(!confirm(msg)) return;
+  const d0 = x.datos, ps = personasDeInscripcion(d0);
+  const noCabe = avisoCabeGrupo(d0.modalidad, ps.length);
+  let modFinal = d0.modalidad;
+  if(noCabe){
+    const r = await elegirModalidadAlAceptar(d0, ps.length, noCabe);
+    if(!r) return;
+    if(r==='espera'){ await cambiarEstadoInscripcion(id,'espera'); return; }
+    modFinal = r;
+    if(modFinal!==d0.modalidad && !confirm('¿Aceptar a '+d0.nombre+(ps.length>1?' y su grupo ('+ps.length+' personas)':'')+' con:\n\n'+modFinal+'\n\n(pidió: '+d0.modalidad+')')) return;
+  } else if(!confirm('¿Aceptar a '+d0.nombre+(ps.length>1?' y su grupo ('+ps.length+' personas)':'')+'?\n\nModalidad: '+d0.modalidad)) return;
+  const cambiada = modFinal!==d0.modalidad;
+  const d = Object.assign({}, d0, {modalidad:modFinal});
   _aceptando = true;
   try{
     // Datos frescos para no pisar cambios de otro admin
@@ -11218,7 +11272,7 @@ async function aceptarInscripcion(id){
         Modalidad:limpio(d.modalidad),
         TallaCamiseta:limpio(p.talla),
         Alergenos:limpio(p.alergias),
-        Observaciones:p.titular?limpio(d.notas):'',
+        Observaciones:p.titular?limpio([cambiada?'Pidió: '+d0.modalidad:'', d.notas].filter(Boolean).join(' · ')):'',
         Jornada:limpio(d.jornada),
         OtrasRespuestas:p.titular&&Array.isArray(d.extras)?d.extras.filter(e=>Array.isArray(e)&&e[1]).map(e=>limpio(e[0])+': '+limpio(e[1])).join(' · '):'',
         Ediciones:limpio(p.ediciones),
@@ -11248,7 +11302,7 @@ async function aceptarInscripcion(id){
       toast('No se pudo guardar el grupo en la app. La inscripción sigue pendiente.','err',10000);
       renderInscripciones(); return;
     }
-    await guardarEstadoInscripcion(id, 'aceptada', {decision:{ids:creados}});
+    await guardarEstadoInscripcion(id, 'aceptada', Object.assign({decision:{ids:creados}}, cambiada?{modalidadAsignada:modFinal}:{}));
     await publicarPlazas();
     toast('✓ '+creados.length+' persona'+(creados.length>1?'s':'')+' dada'+(creados.length>1?'s':'')+' de alta','ok');
     actualizarBadgeInscripciones(); renderInscripciones();
