@@ -2122,7 +2122,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 140; // se incrementa con cada versión desplegada
+const APP_VERSION = 141; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -10794,6 +10794,42 @@ function htmlEdiciones(s){
   if(!l.length) return '<span class="chip chip-amber">Primera vez</span>';
   return '<strong>'+l.length+'</strong> <span style="font-size:12px;color:var(--ink2)">'+esc(l.join(' · '))+'</span>';
 }
+// Inscripciones repetidas: mismo email del titular o la misma persona (por nombre) en dos inscripciones
+function normNombrePersona(t){ return String(t||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' '); }
+function duplicadosInscripciones(todas){
+  const idx = {};   // clave → [ids]
+  const add = (k,id)=>{ if(!k) return; (idx[k]=idx[k]||[]); if(!idx[k].includes(id)) idx[k].push(id); };
+  todas.forEach(x=>{
+    const d=x.datos||{};
+    add(d.email ? 'e:'+String(d.email).trim().toLowerCase() : '', x.id);
+    personasDeInscripcion(d).forEach(p=>{ const n=normNombrePersona(p.nombre); if(n.length>3) add('n:'+n, x.id); });
+  });
+  const porId = {}; const datosDe = {}; todas.forEach(x=>datosDe[x.id]=x);
+  Object.entries(idx).forEach(([k,ids])=>{
+    if(ids.length<2) return;
+    ids.forEach(id=>{
+      porId[id]=porId[id]||[];
+      ids.filter(o=>o!==id).forEach(o=>{
+        let r = porId[id].find(z=>z.id===o);
+        if(!r){ r={id:o, x:datosDe[o], motivos:[]}; porId[id].push(r); }
+        r.motivos.push(k.startsWith('e:') ? 'mismo email' : 'misma persona: '+k.slice(2));
+      });
+    });
+  });
+  return porId;
+}
+function htmlDuplicada(x, otros){
+  if(!otros || !otros.length) return '';
+  const tsYo = String((x.datos||{}).ts||'');
+  return otros.map(o=>{
+    const d=o.x.datos||{}, est=o.x.estado||'pendiente';
+    const f = d.ts ? new Date(d.ts).toLocaleString('es-ES',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+    const masNueva = tsYo > String(d.ts||'');
+    return '<div style="font-size:12px;margin-top:6px;padding:6px 10px;background:var(--amber-l);border-left:4px solid var(--amber);border-radius:6px">'
+      +'⚠ <strong>Posible repetida</strong> con la de '+esc(d.nombre||'')+' ('+esc(f)+', '+esc(est)+') · '+esc([...new Set(o.motivos)].join(', '))
+      +(masNueva?' · <strong>esta es la más reciente</strong>':' · esta es la más antigua')+'</div>';
+  }).join('');
+}
 function yaEnLaApp(email, nombre){
   const e = String(email||'').trim().toLowerCase(), n = String(nombre||'').trim().toLowerCase();
   return (DB.personas||[]).some(p=>String(p.Email||'').trim().toLowerCase()===e && String(p.NombreCompleto||'').trim().toLowerCase()===n);
@@ -11016,11 +11052,15 @@ function renderInscripciones(){
       +jornadasHay.map(j=>chip(_insFiltroJornada===j,esc(j),enPestana.filter(x=>pasaAloj(x,_insFiltroAloj)&&pasaDia(x,_insFiltroDia)&&pasaJor(x,j)).length,"setFiltroInsExtra('jornada',"+esc(JSON.stringify(j))+")")).join('')+'</div>':'')
     +'</div>' : '';
   const lista = enPestana.filter(x=>pasaAloj(x,_insFiltroAloj) && pasaDia(x,_insFiltroDia) && pasaJor(x,_insFiltroJornada));
+  const dups = duplicadosInscripciones(todas);
 
+  const nDup = Object.keys(dups).length;
+  const avisoDups = nDup ? '<div class="card" style="background:var(--amber-l);border:2px solid var(--amber);padding:12px 14px;margin-bottom:12px;font-size:13px"><strong>⚠ '+nDup+' inscripciones parecen repetidas</strong> (mismo email o misma persona en otra inscripción). Van marcadas en amarillo: revisa cuál sobra y bórrala con 🗑. Normalmente sobra la más reciente.</div>' : '';
   const tarjetas = lista.length ? lista.map(x=>{
     const d = x.datos, ps = personasDeInscripcion(d), tipo = tipoPlaza(d.modalidad);
     const noCabe = (x.estado||'pendiente')!=='aceptada' ? avisoCabeGrupo(d.modalidad, ps.length) : null;
-    const aviso = noCabe ? '<div style="font-size:12px;color:var(--red);font-weight:700;margin-top:6px">⚠ '+esc(noCabe)+' (el grupo son '+ps.length+')</div>' : '';
+    const aviso = (noCabe ? '<div style="font-size:12px;color:var(--red);font-weight:700;margin-top:6px">⚠ '+esc(noCabe)+' (el grupo son '+ps.length+')</div>' : '')
+      + htmlDuplicada(x, dups[x.id]);
     const fecha = d.ts ? new Date(d.ts).toLocaleString('es-ES',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
     const filas = ps.map(p=>'<tr><td>'+esc(p.nombre)+(p.titular?' <span class="chip chip-blue">Titular</span>':'')
       +(yaEnLaApp(d.email,p.nombre)?' <span class="chip chip-amber">Ya en la app</span>':'')+'</td><td>'+esc(p.nick)+'</td><td>'+esc(p.talla)+'</td><td>'+esc(p.alergias)+'</td><td>'+htmlEdiciones(p.ediciones)+'</td></tr>').join('');
@@ -11051,7 +11091,7 @@ function renderInscripciones(){
 
   const nIlegibles = Object.values(INSCR||{}).filter(x=>x && x._ilegible).length;
   const ilegibles = nIlegibles ? '<div class="card" style="border-color:var(--red)"><p style="font-size:13px;color:var(--red);font-weight:700">⚠ '+nIlegibles+' inscripción'+(nIlegibles>1?'es':'')+' no se pueden leer con la clave de esta app. Revisa que la propiedad CLAVE_CIFRADO del script sea la de Configuración → Clave para el script.</p></div>' : '';
-  el.innerHTML = htmlEstadoFormulario() + ilegibles + resumen + desglose + htmlCorreos() + tabs + filtros + tarjetas;
+  el.innerHTML = htmlEstadoFormulario() + ilegibles + resumen + desglose + htmlCorreos() + tabs + avisoDups + filtros + tarjetas;
 }
 
 // ─── Decisiones ────────────────────────────────────────
