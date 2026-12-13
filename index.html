@@ -2140,7 +2140,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 145; // se incrementa con cada versión desplegada
+const APP_VERSION = 146; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -10754,11 +10754,20 @@ function ocupacionPlazas(extra){
   });
   Object.values(porGrupo).forEach(n=>grupos.push(n));
   if(extra){ const t = tipoPlaza(extra.modalidad); if(t==='compartida') grupos.push(extra.n); else o[t]+=extra.n; }
-  const dobles = capacidadPlazas().doble;
+  const cap = capacidadPlazas(), dobles = cap.doble;
   grupos.forEach(n=>{
     if(n===2 && o.doble < dobles) o.doble++;
     else o.compartida += n;
   });
+  // Las dobles son prioridad de parejas, pero si no las usan se llenan con gente suelta:
+  // lo que no cabe en triples/cuádruples ocupa dobles libres de dos en dos
+  if(cap.compartida && o.compartida > cap.compartida){
+    const sobra = o.compartida - cap.compartida;
+    const dobLibres = Math.max(0, dobles - o.doble);
+    const usa = Math.min(dobLibres, Math.ceil(sobra/2));
+    o.doble += usa;
+    o.compartida -= Math.min(sobra, usa*2);
+  }
   return o;
 }
 // Texto de aviso si el grupo no cabe en lo configurado (null si cabe o no hay capacidad puesta)
@@ -10789,6 +10798,8 @@ async function publicarPlazas(forzar){
   const pl = calcularPlazas();
   const pub = {};
   CONTADORES.forEach(t=>{ if(pl[t.k].estado) pub[t.k]=pl[t.k].estado; });
+  // Triples llenas pero con dobles libres: la gente suelta aún entra (en dobles), no es lista de espera
+  if(pub.compartida==='espera' && pl.doble.cap && pl.doble.libres>0) pub.compartida='ultimas';
   if(DB.config && DB.config.aperturaInscripciones) pub.apertura = DB.config.aperturaInscripciones;
   const firma = JSON.stringify(pub);
   if(!forzar && firma===_ultimoPublico) return;
