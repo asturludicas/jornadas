@@ -5690,7 +5690,7 @@ async function asignarHabParejaInscrito(habId, personaIds){
 function unidadesSinHabitacion(sinAsig){
   var porGrupo={}, unidades=[];
   sinAsig.forEach(function(p){
-    var g=p.GrupoID||'';
+    var g=String(p.GrupoID||'').trim().toUpperCase().replace(/^G_0*(\d+)$/,'G_$1');   // "g_10 ", "G_010" y "G_10" son el mismo grupo
     var nom=p.Nick?'@'+p.Nick:(p.NombreCompleto||p.Nombre||'?');
     if(g){ if(!porGrupo[g]){ porGrupo[g]={ids:[],nombres:[]}; unidades.push(porGrupo[g]); } porGrupo[g].ids.push(p.ID||p.id||''); porGrupo[g].nombres.push(nom); }
     else unidades.push({ids:[p.ID||p.id||''], nombres:[nom]});
