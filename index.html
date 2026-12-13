@@ -1492,7 +1492,8 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
         <div class="fg"><label>Teléfono</label><input type="text" id="mp-tel"></div>
         <div class="fg"><label>Ciudad</label><input type="text" id="mp-ciudad"></div>
         <div class="fg"><label>Modalidad</label><select id="mp-mod"><option value="">—</option></select></div>
-        <div class="fg"><label>Talla camiseta</label><select id="mp-talla"><option value="">—</option><option>XS</option><option>S</option><option>M</option><option>L</option><option>XL</option><option>XXL</option><option>XXXL</option></select></div>
+        <div class="fg"><label>Talla camiseta</label><select id="mp-talla"><option value="">—</option><option>XS</option><option>S</option><option>M</option><option>L</option><option>XL</option><option>XXL</option><option>XXXL</option><option>3XL</option><option>4XL</option></select></div>
+        <div class="fg"><label>Jornada</label><select id="mp-jor"><option value="">—</option><option>AsturLúdicas Naked 2027</option><option>18XX Asturias</option></select></div>
         <div class="fg"><label>Grupo ID</label><input type="text" id="mp-gid" placeholder="G_001"></div>
         <div class="fg"><label>Rol</label><select id="mp-rol"><option value="SI">Titular</option><option value="NO">Acompañante</option></select></div>
         <div class="fg"><label>Importe total (€) <button type="button" onclick="recalcularImporte()" style="background:none;border:1px solid var(--border2);border-radius:6px;padding:2px 6px;cursor:pointer;font-size:10px;color:var(--accent);font-weight:600;margin-left:6px">Recalcular</button></label><input type="number" id="mp-imp" step="0.01" placeholder="0"></div>
@@ -2140,7 +2141,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 149; // se incrementa con cada versión desplegada
+const APP_VERSION = 150; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3159,6 +3160,7 @@ function openModalPersona(){
   document.getElementById('mp-rol').value='SI';
   document.getElementById('mp-invit').value='NO';
   document.getElementById('mp-alojnoches').value='';
+  { const j=document.getElementById('mp-jor'); if(j) j.value=''; }
   var _mm=document.getElementById('mp-mod'); if(_mm){_mm.removeAttribute('data-orig-mod'); _mm.onchange=onChangeModalidad;}
   document.getElementById('mp-title').textContent='Nueva persona';
   openModal('mo-persona');
@@ -3179,7 +3181,8 @@ function editarPersona(id){
     mpMod.setAttribute('data-orig-mod', p.Modalidad||'');
     mpMod.onchange = onChangeModalidad;
   }
-  document.getElementById('mp-talla').value=p.TallaCamiseta||'';
+  { const t=document.getElementById('mp-talla'), v=p.TallaCamiseta||''; if(v && ![...t.options].find(o=>o.value===v)) t.add(new Option(v,v)); t.value=v; }
+  { const j=document.getElementById('mp-jor'), v=jornadaDe(p); if(v && ![...j.options].find(o=>o.value===v)) j.add(new Option(v,v)); j.value=v; }
   document.getElementById('mp-gid').value=p.GrupoID||'';
   document.getElementById('mp-rol').value=p.EsTitular||'SI';
   document.getElementById('mp-imp').value=p.ImporteTotal||'';
@@ -3269,6 +3272,7 @@ async function guardarPersona(){
     Ciudad:document.getElementById('mp-ciudad').value,
     Modalidad:document.getElementById('mp-mod').value,
     TallaCamiseta:document.getElementById('mp-talla').value,
+    Jornada:document.getElementById('mp-jor').value,
     GrupoID:document.getElementById('mp-gid').value,
     EsTitular:document.getElementById('mp-rol').value,
     ImporteTotal:document.getElementById('mp-imp').value,
