@@ -2140,7 +2140,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 148; // se incrementa con cada versión desplegada
+const APP_VERSION = 149; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -10632,17 +10632,29 @@ async function descifrarInscripciones(){
   }
 }
 // Personas aceptadas con una versión anterior (sin el campo Jornada): se rellena desde su inscripción
+// Inscripción de la que salió una persona: por InscripcionID, por la lista de altas de la
+// inscripción (decision.ids) o, si no, por email + nombre
+function inscripcionDePersona(p){
+  if(!p || !INSCR) return null;
+  const pid = p.ID||p.id||'';
+  if(p.InscripcionID && INSCR[p.InscripcionID]) return INSCR[p.InscripcionID];
+  const xs = Object.values(INSCR).filter(x=>x && x.datos);
+  let x = xs.find(x=>x.decision && Array.isArray(x.decision.ids) && x.decision.ids.includes(pid));
+  if(x) return x;
+  const em = String(p.Email||'').trim().toLowerCase(), nom = normNombrePersona(p.NombreCompleto||((p.Nombre||'')+' '+(p.Apellidos||'')));
+  return xs.find(x=>String(x.datos.email||'').trim().toLowerCase()===em && personasDeInscripcion(x.datos).some(q=>normNombrePersona(q.nombre)===nom)) || null;
+}
 function jornadaDe(p){
   if(!p) return '';
   if(p.Jornada) return p.Jornada;
-  const x = INSCR && p.InscripcionID && INSCR[p.InscripcionID];
+  const x = inscripcionDePersona(p);
   return (x && x.datos && x.datos.jornada) || '';
 }
 async function rellenarJornadaPersonas(){
   let n = 0;
   (DB.personas||[]).forEach(p=>{
-    if(!p || p.Jornada || !p.InscripcionID) return;
-    const x = INSCR && INSCR[p.InscripcionID];
+    if(!p || p.Jornada || p._esInvitado || p._esOrganizador) return;
+    const x = inscripcionDePersona(p);
     if(x && x.datos && x.datos.jornada){ p.Jornada = limpio(x.datos.jornada); n++; }
   });
   // Se guarda para que no se pierda con la siguiente actualización desde el servidor
@@ -11073,6 +11085,11 @@ function soloEs(v){
 function soloEsOpciones(v){ return String(v==null?'':v).split(' | ').map(soloEs).join(' | '); }
 function datosSoloEspanol(d){
   if(!d||typeof d!=='object') return d;
+  // Si el script de inscripciones no reconoció la pregunta de jornadas, llega como respuesta extra: se recupera de ahí
+  if(!d.jornada && Array.isArray(d.extras)){
+    const e = d.extras.find(e=>Array.isArray(e) && /jornadas te inscribes|which event/i.test(String(e[0]||'')));
+    if(e && e[1]) d.jornada = String(e[1]);
+  }
   ['modalidad','jornada','ediciones'].forEach(k=>{ if(d[k]) d[k]=soloEsOpciones(d[k]); });
   (d.acompanantes||[]).forEach(a=>{ if(a&&a.ediciones) a.ediciones=soloEsOpciones(a.ediciones); });
   if(Array.isArray(d.extras)) d.extras=d.extras.map(e=>{
