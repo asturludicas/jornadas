@@ -83,8 +83,18 @@ function tieneAlojamiento(p) {
   if (sinAlojamientoModalidad(m)) return false;
   return m.includes('jueves') || m.includes('viernes');
 }
+// "No", "no tengo", "ninguna", "-"… en alérgenos no es una alergia: se guarda vacío
+function sinAlergia(v){
+  const t = String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z\/ ]/g,' ').replace(/\s+/g,' ').trim();
+  if(!t) return true;
+  return /^(no|non|nop|nope|none|nada|nothing|ninguna|ninguno|ningun|n a|n\/a|na|x|no aplica|no tengo|no tengo ninguna|no tengo ninguno|no tengo alergias?|no tengo alergias? ni intolerancias|ninguna conocida|ninguna alergia|no ninguna|no nada|sin alergias?|no hay|ninguna gracias|no gracias|nada gracias)$/.test(t);
+}
+function limpiarAlergia(v){ return sinAlergia(v) ? '' : String(v||'').trim(); }
 function corregirModalidadesBilingues(){
-  (DB.personas||[]).forEach(p=>{ if(p&&p.Modalidad&&String(p.Modalidad).indexOf(' / ')>=0) p.Modalidad=soloEs(p.Modalidad); });
+  (DB.personas||[]).forEach(p=>{
+    if(p&&p.Modalidad&&String(p.Modalidad).indexOf(' / ')>=0) p.Modalidad=soloEs(p.Modalidad);
+    if(p&&p.Alergenos&&sinAlergia(p.Alergenos)) p.Alergenos='';
+  });
 }
 function noches(p) {
   // Override manual del admin (permite meter a alguien de jueves en habitación viernes-dom, etc.)
@@ -2127,7 +2137,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 143; // se incrementa con cada versión desplegada
+const APP_VERSION = 144; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3260,7 +3270,7 @@ async function guardarPersona(){
     EsTitular:document.getElementById('mp-rol').value,
     ImporteTotal:document.getElementById('mp-imp').value,
     Codigo:document.getElementById('mp-cod').value,
-    Alergenos:document.getElementById('mp-alerg').value,
+    Alergenos:limpiarAlergia(document.getElementById('mp-alerg').value),
     EsInvitadoGratuito:document.getElementById('mp-invit').value,
     AlojNoches:document.getElementById('mp-alojnoches').value,
     Observaciones:document.getElementById('mp-obs').value,
@@ -11088,7 +11098,7 @@ function renderInscripciones(){
       + htmlDuplicada(x, dups[x.id]);
     const fecha = d.ts ? new Date(d.ts).toLocaleString('es-ES',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
     const filas = ps.map(p=>'<tr><td>'+esc(p.nombre)+(p.titular?' <span class="chip chip-blue">Titular</span>':'')
-      +(yaEnLaApp(d.email,p.nombre)?' <span class="chip chip-amber">Ya en la app</span>':'')+'</td><td>'+esc(p.nick)+'</td><td>'+esc(p.talla)+'</td><td>'+esc(p.alergias)+'</td><td>'+htmlEdiciones(p.ediciones)+'</td></tr>').join('');
+      +(yaEnLaApp(d.email,p.nombre)?' <span class="chip chip-amber">Ya en la app</span>':'')+'</td><td>'+esc(p.nick)+'</td><td>'+esc(p.talla)+'</td><td>'+esc(limpiarAlergia(p.alergias))+'</td><td>'+htmlEdiciones(p.ediciones)+'</td></tr>').join('');
     const est = x.estado||'pendiente';
     const botones = est==='aceptada'
       ? '<span class="chip chip-green">Aceptada'+(x.decision&&x.decision.ts?' · '+new Date(x.decision.ts).toLocaleDateString('es-ES'):'')+'</span>'
@@ -11271,7 +11281,7 @@ async function aceptarInscripcion(id){
         Ciudad:limpio(d.ciudad),
         Modalidad:limpio(d.modalidad),
         TallaCamiseta:limpio(p.talla),
-        Alergenos:limpio(p.alergias),
+        Alergenos:limpiarAlergia(limpio(p.alergias)),
         Observaciones:p.titular?limpio([cambiada?'Pidió: '+d0.modalidad:'', d.notas].filter(Boolean).join(' · ')):'',
         Jornada:limpio(d.jornada),
         OtrasRespuestas:p.titular&&Array.isArray(d.extras)?d.extras.filter(e=>Array.isArray(e)&&e[1]).map(e=>limpio(e[0])+': '+limpio(e[1])).join(' · '):'',
