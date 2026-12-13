@@ -320,6 +320,9 @@ tbody tr:hover td{background:var(--paper)}
 .chip-blue  {background:var(--accent-l);color:var(--accent)}
 .chip-18xx  {background:#D9F0EE;color:#0B5F63;font-weight:700}
 body.sin-votaciones .solo-votaciones{display:none!important}
+tr.fila-18xx td{background:#D4EEEB!important}
+tr.fila-18xx td:first-child{box-shadow:inset 6px 0 0 #0E7C86}
+.card.card-18xx{background:#EAF7F5;border-left:6px solid #0E7C86!important}
 .chip-green {background:var(--green-l);color:var(--green)}
 .chip-amber {background:var(--amber-l);color:var(--amber)}
 .chip-red   {background:var(--red-l);color:var(--red)}
@@ -2137,7 +2140,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 144; // se incrementa con cada versión desplegada
+const APP_VERSION = 145; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3125,14 +3128,14 @@ function renderPersonas(){
     const alojChip=naloj==='jueves-domingo'?'<span class="chip chip-purple">Jue→Dom</span>':naloj==='viernes-domingo'?'<span class="chip chip-blue">Vie→Dom</span>':'<span class="chip chip-gray">Sin aloj.</span>';
     const inactivo=p.Activo==='FALSE';
     const x18=es18xx(p.Jornada);
-    return `<tr style="${inactivo?'opacity:.45;':''}${x18?'background:#EEF8F7;box-shadow:inset 5px 0 0 '+COLOR_18XX:''}">
+    return `<tr class="${x18?'fila-18xx':''}" style="${inactivo?'opacity:.45;':''}">
       <td><div style="display:flex;align-items:center;gap:7px">${inactivo?'<span class="chip" style="background:var(--amber);color:#fff;font-size:9px">BAJA</span>':''}
         <span class="gdot" style="background:${gc}"></span>
         <div class="av" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${av(p.Nombre||p.NombreCompleto||'')}</div>
         <div>
           <div style="font-weight:600;font-size:13px">${(p.NombreCompleto&&p.NombreCompleto.trim()&&!p.NombreCompleto.includes('undefined'))?p.NombreCompleto:(`${p.Nombre||''} ${p.Apellidos||''}`).trim()}</div>
           ${p.Nick?`<div style="font-size:11px;color:var(--ink3)">@${p.Nick}</div>`:''}
-          ${x18?'<div style="margin-top:2px"><span class="chip chip-18xx" style="font-size:10px">🚂 18XX</span></div>':''}
+          ${x18?'<div style="margin-top:3px"><span class="chip chip-18xx">🚂 18XX</span></div>':''}
           ${p.GrupoID&&p.EsTitular!=='SI'?`<div style="font-size:10px;color:var(--ink3);font-style:italic">Acomp. de: ${(()=>{const t=DB.personas.find(x=>(x.ID||x.id||'')!==pid&&(x.GrupoID||'')===p.GrupoID&&x.EsTitular==='SI');return t?(t.NombreCompleto||t.Nombre||'titular'):p.GrupoID;})()}</div>`:''}
         </div></div></td>
       <td style="font-size:12px"><div>${p.Modalidad||'—'}</div><div style="margin-top:2px">${alojChip}</div></td>
@@ -10588,12 +10591,21 @@ async function descifrarInscripciones(){
     }
   }
 }
+// Personas aceptadas con una versión anterior (sin el campo Jornada): se rellena desde su inscripción
+function rellenarJornadaPersonas(){
+  (DB.personas||[]).forEach(p=>{
+    if(!p || p.Jornada || !p.InscripcionID) return;
+    const x = INSCR && INSCR[p.InscripcionID];
+    if(x && x.datos && x.datos.jornada) p.Jornada = limpio(x.datos.jornada);
+  });
+}
 async function cargarInscripciones(){
   try{
     const [r, m] = await Promise.all([fetch(insUrl()), fetch(CFG.FIREBASE_URL+'/inscripciones_meta.json?auth='+CFG.FIREBASE_SECRET)]);
     if(r.ok) INSCR = (await r.json()) || {};
     if(m.ok) INSCR_META = await m.json();
     await descifrarInscripciones();
+    rellenarJornadaPersonas();
   }catch(e){ console.warn('Inscripciones:', e); }
   if(_insConocidas===null) _insConocidas = new Set(Object.keys(INSCR||{}));
   actualizarBadgeInscripciones();
@@ -11108,7 +11120,7 @@ function renderInscripciones(){
         +(est!=='rechazada'?'<button class="btn btn-sm btn-danger" onclick="cambiarEstadoInscripcion(\''+esc(x.id)+'\',\'rechazada\')">Rechazar</button>':'')
         +(est!=='pendiente'?'<button class="btn btn-sm" onclick="cambiarEstadoInscripcion(\''+esc(x.id)+'\',\'pendiente\')">Volver a pendiente</button>':'')
         +(est==='espera'?chipCorreo(x):'');
-    return '<div class="card" style="margin-bottom:12px'+(es18xx(d.jornada)?';border-left:6px solid '+COLOR_18XX:'')+'">'
+    return '<div class="card'+(es18xx(d.jornada)?' card-18xx':'')+'" style="margin-bottom:12px">'
       +'<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">'
       +'<div><div style="font-weight:700;font-size:15px">'+esc(d.nombre)+(d.nick?' (@'+esc(d.nick)+')':'')+'</div>'
       +'<div style="font-size:12px;color:var(--ink3)">'+esc(fecha)+' · '+ps.length+' persona'+(ps.length>1?'s':'')+'</div></div>'
