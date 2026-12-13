@@ -874,6 +874,7 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
             <span class="card-title">Habitaciones</span>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               <button class="btn btn-sm" onclick="abrirRenombrarAuto()" title="Elige qué habitaciones renombrar automáticamente según su tipo (individual01, doble01...). No toca ocupantes, asignaciones ni pagos.">🔢 Auto-renombrar</button>
+              <button class="btn btn-sm" onclick="vaciarAsignaciones()" title="Saca a todo el mundo de su habitación (no borra habitaciones ni personas)">🧹 Vaciar asignaciones</button>
               <button class="btn btn-primary btn-sm" onclick="openModal('mo-hab')">+ Nueva</button>
             </div>
           </div>
@@ -2141,7 +2142,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 150; // se incrementa con cada versión desplegada
+const APP_VERSION = 151; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3424,6 +3425,7 @@ async function eliminarPersona(id){
 let alojTab='jueves-domingo';
 
 function renderAlojamiento(){
+  limpiarAsignacionesHuerfanas().then(n=>{ if(n){ toast(n+' personas estaban asignadas a habitaciones borradas: ya salen sin habitación','ok'); renderHabs(); } });
   // Toggle
   const tog=document.getElementById('tog-aloj');
   const lbl=document.getElementById('lbl-aloj');
@@ -3868,9 +3870,27 @@ function editarHab(id){
   document.getElementById('mo-hab').classList.add('open');
 }
 async function eliminarHab(id){
-  if(!confirm('¿Eliminar habitación?')) return;
+  const dentro=Object.keys(DB.asignaciones||{}).filter(pid=>DB.asignaciones[pid]===id).length;
+  if(!confirm('¿Eliminar habitación?'+(dentro?'\n\nLas '+dentro+' personas que tiene quedan sin habitación.':''))) return;
   DB.habitaciones=DB.habitaciones.filter(x=>(x.ID||x.id||'')!==id);
+  Object.keys(DB.asignaciones||{}).forEach(pid=>{ if(DB.asignaciones[pid]===id) delete DB.asignaciones[pid]; });
   await saveRemote(); renderAlojamiento();
+}
+// Asignaciones a habitaciones que ya no existen (p. ej. después de borrarlas): esas personas vuelven a "sin habitación"
+async function limpiarAsignacionesHuerfanas(){
+  const existen=new Set((DB.habitaciones||[]).map(h=>h.ID||h.id||''));
+  const huerfanas=Object.keys(DB.asignaciones||{}).filter(pid=>!existen.has(DB.asignaciones[pid]));
+  if(!huerfanas.length) return 0;
+  huerfanas.forEach(pid=>delete DB.asignaciones[pid]);
+  if(ROLE==='admin'){ log('ASIG_HUERFANAS_LIMPIADAS', String(huerfanas.length)); await saveRemote(); }
+  return huerfanas.length;
+}
+async function vaciarAsignaciones(){
+  const n=Object.keys(DB.asignaciones||{}).length;
+  if(!n){ toast('No hay nadie asignado a ninguna habitación'); return; }
+  if(!confirm('Se saca a las '+n+' personas de sus habitaciones. Las habitaciones y las personas no se borran.\n\n¿Vaciar todas las asignaciones?')) return;
+  DB.asignaciones={}; log('ASIGNACIONES_VACIADAS', String(n));
+  await saveRemote(); renderAlojamiento(); toast('Habitaciones vaciadas','ok');
 }
 
 // Normaliza el tipo de habitación (quita acentos/mayúsculas) para agrupar
