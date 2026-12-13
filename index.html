@@ -2140,7 +2140,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 146; // se incrementa con cada versión desplegada
+const APP_VERSION = 147; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3568,11 +3568,14 @@ function renderHabs(){
       var sel=document.createElement('select');
       sel.id='sel-hab-'+hid;
       sel.setAttribute('style','flex:1;font-size:13px;padding:8px 10px;border:1.5px solid var(--border2);border-radius:var(--rs);background:var(--surface);color:var(--ink)');
-      var defOpt=document.createElement('option');defOpt.value='';defOpt.textContent='Asignar persona\u2026';sel.appendChild(defOpt);
-      sinAsig.forEach(function(pp){
+      var defOpt=document.createElement('option');defOpt.value='';defOpt.textContent='Asignar pareja, grupo o persona\u2026';sel.appendChild(defOpt);
+      // Parejas y grupos van juntos: una sola opción por grupo con todos los que aún no tienen habitación
+      unidadesSinHabitacion(sinAsig).forEach(function(u){
         var o=document.createElement('option');
-        o.value=pp.ID||pp.id||'';
-        o.textContent=(pp.Nick?'@'+pp.Nick+' \u2014 ':'')+((pp.NombreCompleto||pp.Nombre||'').substring(0,28));
+        o.value=u.ids.join(',');
+        var etiqueta=u.ids.length===1?'':(u.ids.length===2?'\ud83d\udc6b Pareja: ':'\ud83d\udc65 Grupo de '+u.ids.length+': ');
+        o.textContent=etiqueta+u.nombres.join(' + ')+(u.ids.length>libre?'  (no caben: '+libre+' libre'+(libre>1?'s':'')+')':'');
+        if(u.ids.length>libre) o.disabled=true;
         sel.appendChild(o);
       });
       var bA=document.createElement('button');bA.className='btn btn-primary';
@@ -3580,8 +3583,7 @@ function renderHabs(){
       (function(id){bA.onclick=function(){
         var s=document.getElementById('sel-hab-'+id);
         if(!s||!s.value)return;
-        var per=DB.personas.find(function(x){return (x.ID||x.id||'')==s.value;});
-        if(per)adminAsignarHab(id,s.value,per.Nick||per.Nombre||'?');
+        adminAsignarGrupoHab(id, s.value.split(','));
       };})(hid);
       frow.append(sel,bA);foot.appendChild(frow);card.appendChild(foot);
     }
@@ -5684,6 +5686,40 @@ async function asignarHabParejaInscrito(habId, personaIds){
 }
 
 // Admin asigna desde panel alojamiento
+// Personas sin habitación agrupadas por GrupoID (parejas y grupos juntos), ordenadas por llegada
+function unidadesSinHabitacion(sinAsig){
+  var porGrupo={}, unidades=[];
+  sinAsig.forEach(function(p){
+    var g=p.GrupoID||'';
+    var nom=p.Nick?'@'+p.Nick:(p.NombreCompleto||p.Nombre||'?');
+    if(g){ if(!porGrupo[g]){ porGrupo[g]={ids:[],nombres:[]}; unidades.push(porGrupo[g]); } porGrupo[g].ids.push(p.ID||p.id||''); porGrupo[g].nombres.push(nom); }
+    else unidades.push({ids:[p.ID||p.id||''], nombres:[nom]});
+  });
+  return unidades;
+}
+// El admin mete a varias personas (una pareja o un grupo) en una habitación de una vez
+async function adminAsignarGrupoHab(habId, ids){
+  if(_asignando){ toast('Espera un momento…'); return; }
+  _asignando=true;
+  try{
+    const remote=await jbGet();
+    if(remote&&remote._jornadas){
+      if(remote._jornadas.asignaciones) DB.asignaciones=remote._jornadas.asignaciones;
+      if(remote._jornadas.habitaciones) DB.habitaciones=remote._jornadas.habitaciones;
+    }
+    const h=DB.habitaciones.find(x=>(x.ID||x.id||'')===habId);
+    const cap=Number(h?.Capacidad||h?.cap||2);
+    const ocupados=DB.personas.filter(p=>DB.asignaciones[p.ID||p.id||'']===habId && !ids.includes(p.ID||p.id||'') && p.Activo!=='FALSE').length;
+    if(cap-ocupados<ids.length){ toast('⚠ No caben: son '+ids.length+' y quedan '+(cap-ocupados)+' sitios. Elige otra habitación.','err'); renderAlojamiento(); return; }
+    const yaEnOtra=ids.filter(pid=>DB.asignaciones[pid]&&DB.asignaciones[pid]!==habId);
+    if(yaEnOtra.length && !confirm(yaEnOtra.length+' de este grupo ya tiene otra habitación y se cambiará a esta. ¿Continuar?')){ renderAlojamiento(); return; }
+    ids.forEach(pid=>{ DB.asignaciones[pid]=habId; });
+    log('ASIGNAR_HAB', ids.join(',')+'→'+habId);
+    await saveRemote();
+    toast(ids.length>1?(ids.length===2?'Pareja asignada ✓':'Grupo de '+ids.length+' asignado ✓'):'Asignado/a ✓','ok');
+    renderAlojamiento();
+  } finally { _asignando=false; }
+}
 async function adminAsignarHab(habId, personaId, nombre){
   event?.stopPropagation?.();
   await asignarHabInscrito(habId, personaId, nombre);
