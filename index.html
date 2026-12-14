@@ -2148,7 +2148,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 154; // se incrementa con cada versión desplegada
+const APP_VERSION = 155; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3911,35 +3911,47 @@ function renderPlazasOfertadas(){
   const asig=DB.asignaciones||{};
   const activos=(DB.personas||[]).filter(p=>p.Activo!=='FALSE');
   const idsActivos=new Set(activos.map(p=>p.ID||p.id||''));
-  // Huecos: camas libres por tipo de habitación
-  const hue={individual:0,doble:0,triple:0}, dobVacias={n:0};
-  (DB.habitaciones||[]).forEach(h=>{
-    let t=normTipoHab(h.Tipo||h.tipo); if(t==='cuadruple') t='triple'; if(hue[t]===undefined) return;
-    const hid=h.ID||h.id||'', cap=Number(h.Capacidad||h.cap||0);
-    const dentro=Object.keys(asig).filter(pid=>asig[pid]===hid && idsActivos.has(pid)).length;
-    hue[t]+=Math.max(0,cap-dentro);
-    if(t==='doble' && dentro===0) dobVacias.n++;
-  });
-  // Personas con alojamiento que aún no tienen habitación, agrupadas como se reparten
-  const sinHab=activos.filter(p=>noches(p)!=='sin-alojamiento' && !asig[p.ID||p.id||'']);
-  const ind=sinHab.filter(p=>tipoPlaza(p.Modalidad)==='individual');
-  const unidades=unidadesSinHabitacion(sinHab.filter(p=>tipoPlaza(p.Modalidad)!=='individual'));
-  const parejas=unidades.filter(u=>u.ids.length===2);
-  const resto=unidades.filter(u=>u.ids.length!==2).reduce((a,u)=>a+u.ids.length,0);
-  const fila=(titulo,porAsig,detalle,huecos,detHuecos)=>{
-    const falta=porAsig-huecos;
+  // Huecos (camas libres) por tipo, en habitaciones de jueves ('ambas') o de solo viernes
+  const huecos=(deViernes)=>{
+    const hue={individual:0,doble:0,triple:0,dobVacias:0};
+    (DB.habitaciones||[]).forEach(h=>{
+      const esVie=String(h.noches||h.Noches||'ambas')==='viernes';
+      if(esVie!==deViernes) return;
+      let t=normTipoHab(h.Tipo||h.tipo); if(t==='cuadruple') t='triple'; if(hue[t]===undefined) return;
+      const hid=h.ID||h.id||'', cap=Number(h.Capacidad||h.cap||0);
+      const dentro=Object.keys(asig).filter(pid=>asig[pid]===hid && idsActivos.has(pid)).length;
+      hue[t]+=Math.max(0,cap-dentro);
+      if(t==='doble' && dentro===0) hue.dobVacias++;
+    });
+    return hue;
+  };
+  // Personas con alojamiento sin habitación, por día de llegada
+  const porAsignar=(llegada)=>{
+    const sinHab=activos.filter(p=>noches(p)===llegada && !asig[p.ID||p.id||'']);
+    const ind=sinHab.filter(p=>tipoPlaza(p.Modalidad)==='individual').length;
+    const uni=unidadesSinHabitacion(sinHab.filter(p=>tipoPlaza(p.Modalidad)!=='individual'));
+    const parejas=uni.filter(u=>u.ids.length===2).length;
+    const resto=uni.filter(u=>u.ids.length!==2).reduce((a,u)=>a+u.ids.length,0);
+    return {ind,parejas,resto};
+  };
+  const fila=(titulo,porAsig,detalle,hue,detHue)=>{
+    const falta=porAsig-hue;
     const est = porAsig===0 ? '<span style="color:var(--green)">✓ Nadie por asignar</span>'
       : falta>0 ? '<span style="color:var(--red);font-weight:700">⚠ Faltan '+falta+' plazas</span>'
       : '<span style="color:var(--green)">✓ Caben</span>';
     return '<tr><td><strong>'+titulo+'</strong></td><td style="font-size:18px;font-weight:700">'+porAsig+(detalle?' <span style="font-size:12px;font-weight:400;color:var(--ink3)">'+detalle+'</span>':'')+'</td>'
-      +'<td style="font-size:18px;font-weight:700">'+huecos+(detHuecos?' <span style="font-size:12px;font-weight:400;color:var(--ink3)">'+detHuecos+'</span>':'')+'</td><td>'+est+'</td></tr>';
+      +'<td style="font-size:18px;font-weight:700">'+hue+(detHue?' <span style="font-size:12px;font-weight:400;color:var(--ink3)">'+detHue+'</span>':'')+'</td><td>'+est+'</td></tr>';
   };
+  const bloque=(titulo,sub,a,h)=>
+    '<tr><td colspan="4" style="padding-top:14px"><strong style="font-size:15px">'+titulo+'</strong> <span style="font-size:12px;color:var(--ink3)">'+sub+'</span></td></tr>'
+    +fila('Individuales', a.ind, '', h.individual, '')
+    +fila('Dobles', a.parejas*2, a.parejas?'('+a.parejas+' pareja'+(a.parejas>1?'s':'')+')':'', h.doble, '('+h.dobVacias+' vacía'+(h.dobVacias===1?'':'s')+')')
+    +fila('Triples', a.resto, a.resto?'(sueltos y grupos)':'', h.triple, '');
   el.innerHTML='<div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Personas por asignar</th><th>Huecos libres</th><th></th></tr></thead><tbody>'
-    +fila('Individuales', ind.length, '', hue.individual, '')
-    +fila('Dobles', parejas.length*2, parejas.length?'('+parejas.length+' pareja'+(parejas.length>1?'s':'')+')':'', hue.doble, '('+dobVacias.n+' vacía'+(dobVacias.n===1?'':'s')+')')
-    +fila('Triples', resto, resto?'(sueltos y grupos)':'', hue.triple, '')
+    +bloque('Llegan el jueves','· habitaciones de jueves a domingo', porAsignar('jueves-domingo'), huecos(false))
+    +bloque('Llegan el viernes','· habitaciones de solo viernes a domingo', porAsignar('viernes-domingo'), huecos(true))
     +'</tbody></table></div>'
-    +'<p style="font-size:12px;color:var(--ink3);margin-top:8px">Las parejas cuentan para dobles; quien viene solo o en grupo de 3, para triples. Si las triples no llegan, dos personas sueltas pueden ir a una doble vacía.</p>';
+    +'<p style="font-size:12px;color:var(--ink3);margin-top:8px">Las parejas cuentan para dobles; quien viene solo o en grupo de 3, para triples. Quien llega el viernes va a habitaciones de solo viernes: en una de jueves, su cama quedaría vacía el jueves.</p>';
 }
 async function eliminarHab(id){
   const dentro=Object.keys(DB.asignaciones||{}).filter(pid=>DB.asignaciones[pid]===id).length;
