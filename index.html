@@ -868,6 +868,12 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
           <div id="aloj-resumen"></div>
         </div>
 
+        <!-- Plazas ofertadas (habitaciones creadas) y libres, por noche -->
+        <div class="card">
+          <div class="card-hd"><span class="card-title">Plazas ofertadas y libres</span></div>
+          <div id="aloj-ofertadas"></div>
+        </div>
+
         <!-- Habitaciones -->
         <div class="card">
           <div class="card-hd">
@@ -2142,7 +2148,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 151; // se incrementa con cada versión desplegada
+const APP_VERSION = 152; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3471,6 +3477,8 @@ function renderAlojamiento(){
     </div>
     <p style="font-size:12px;color:var(--ink3)">Los de jueves duermen 3 noches (jue, vie, sáb). Los de viernes duermen 2 noches (vie, sáb).</p>`;
 
+  renderPlazasOfertadas();
+
   // Tabs
   document.getElementById('aloj-tabs').innerHTML=[
     {id:'jueves-domingo',label:'Jue→Dom'},
@@ -3868,6 +3876,56 @@ function editarHab(id){
   document.getElementById('hb-cant-fg').style.display='none';
   // Se abre directamente: openModal('mo-hab') vacía el formulario (es el de "Nueva")
   document.getElementById('mo-hab').classList.add('open');
+}
+// Camas de las habitaciones creadas, ocupadas y libres, la noche del jueves y la del viernes/sábado
+function calcPlazasOfertadas(){
+  const tipos=['individual','doble','triple','cuadruple'];
+  const etq={individual:'Individuales',doble:'Dobles',triple:'Triples',cuadruple:'Cuádruples'};
+  const activos=(DB.personas||[]).filter(p=>p.Activo!=='FALSE');
+  const porId={}; activos.forEach(p=>porId[p.ID||p.id||'']=p);
+  const noche=(k)=>{   // k: 'jue' | 'vie'
+    const r={tipos:{}, hoteles:{}, camas:0, ocupadas:0};
+    (DB.habitaciones||[]).forEach(h=>{
+      const hid=h.ID||h.id||'';
+      const nh=String(h.noches||h.Noches||'ambas');
+      if(k==='jue' && nh==='viernes') return;              // la habitación aún no está contratada el jueves
+      const t=normTipoHab(h.Tipo||h.tipo); const tt=tipos.includes(t)?t:'otra';
+      const cap=Number(h.Capacidad||h.cap||0);
+      const occ=Object.keys(DB.asignaciones||{}).filter(pid=>DB.asignaciones[pid]===hid && porId[pid]).filter(pid=>{
+        const n=noches(porId[pid]); return k==='jue' ? n==='jueves-domingo' : (n==='jueves-domingo'||n==='viernes-domingo');
+      }).length;
+      const x=r.tipos[tt]=r.tipos[tt]||{hab:0,camas:0,ocup:0}; x.hab++; x.camas+=cap; x.ocup+=occ;
+      const ho=String(h.Hotel||h.hotel||'Sin hotel').trim()||'Sin hotel';
+      const y=r.hoteles[ho]=r.hoteles[ho]||{hab:0,camas:0,ocup:0}; y.hab++; y.camas+=cap; y.ocup+=occ;
+      r.camas+=cap; r.ocupadas+=occ;
+    });
+    // Gente con alojamiento esa noche que aún no tiene habitación
+    r.sinHab=activos.filter(p=>{ const n=noches(p); const duerme = k==='jue' ? n==='jueves-domingo' : (n==='jueves-domingo'||n==='viernes-domingo');
+      return duerme && !(DB.asignaciones||{})[p.ID||p.id||'']; }).length;
+    return r;
+  };
+  return {jue:noche('jue'), vie:noche('vie'), tipos, etq};
+}
+function renderPlazasOfertadas(){
+  const el=document.getElementById('aloj-ofertadas'); if(!el) return;
+  if(!(DB.habitaciones||[]).length){ el.innerHTML='<p style="font-size:13px;color:var(--ink3)">Aún no hay habitaciones creadas.</p>'; return; }
+  const {jue,vie,tipos,etq}=calcPlazasOfertadas();
+  const celda=(x)=>{ if(!x||!x.hab) return '<td style="color:var(--ink3)">—</td>';
+    const lib=x.camas-x.ocup;
+    return '<td><strong>'+x.hab+'</strong> hab · '+x.camas+' camas<br><span style="font-size:12px">'+x.ocup+' ocupadas · <strong style="color:'+(lib>0?'var(--green)':'var(--ink3)')+'">'+lib+(lib===1?' libre':' libres')+'</strong></span></td>'; };
+  const tot=(r)=>{ const lib=r.camas-r.ocupadas; return '<td><strong>'+r.camas+'</strong> camas<br><span style="font-size:13px">'+r.ocupadas+' ocupadas · <strong style="color:'+(lib>0?'var(--green)':'var(--ink3)')+'">'+lib+(lib===1?' libre':' libres')+'</strong></span></td>'; };
+  const filasTipo=[...tipos,'otra'].filter(t=>(jue.tipos[t]&&jue.tipos[t].hab)||(vie.tipos[t]&&vie.tipos[t].hab))
+    .map(t=>'<tr><td>'+(etq[t]||'Otras')+'</td>'+celda(jue.tipos[t])+celda(vie.tipos[t])+'</tr>').join('');
+  const hoteles=[...new Set([...Object.keys(jue.hoteles),...Object.keys(vie.hoteles)])].sort((a,b)=>a.localeCompare(b,'es'));
+  const filasHotel=hoteles.map(h=>'<tr><td>'+esc(h)+'</td>'+celda(jue.hoteles[h])+celda(vie.hoteles[h])+'</tr>').join('');
+  const avisoSin=(jue.sinHab||vie.sinHab)?'<p style="font-size:13px;margin-top:10px;padding:8px 10px;background:var(--amber-l);border-radius:8px">⚠ Con alojamiento y <strong>sin habitación</strong>: '+jue.sinHab+' el jueves · '+vie.sinHab+' el viernes y sábado.</p>':'';
+  el.innerHTML='<div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Jueves</th><th>Viernes y sábado</th></tr></thead><tbody>'
+    +'<tr style="background:var(--paper2,#f6f1e6)"><td><strong>Total</strong></td>'+tot(jue)+tot(vie)+'</tr>'
+    +filasTipo
+    +'<tr><td colspan="3" style="font-size:11px;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;padding-top:12px">Por hotel</td></tr>'
+    +filasHotel+'</tbody></table></div>'
+    +avisoSin
+    +'<p style="font-size:12px;color:var(--ink3);margin-top:8px">Cuenta las habitaciones creadas en la app. Una cama de una habitación de jueves ocupada por alguien que llega el viernes cuenta como libre el jueves.</p>';
 }
 async function eliminarHab(id){
   const dentro=Object.keys(DB.asignaciones||{}).filter(pid=>DB.asignaciones[pid]===id).length;
