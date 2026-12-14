@@ -320,6 +320,7 @@ tbody tr:hover td{background:var(--paper)}
 .chip-blue  {background:var(--accent-l);color:var(--accent)}
 .chip-18xx  {background:#D9F0EE;color:#0B5F63;font-weight:700}
 body.sin-votaciones .solo-votaciones{display:none!important}
+body.sin-confra .solo-confra{display:none!important}
 tr.fila-18xx td{background:#D4EEEB!important}
 tr.fila-18xx td:first-child{box-shadow:inset 6px 0 0 #0E7C86}
 .card.card-18xx{background:#EAF7F5;border-left:6px solid #0E7C86!important}
@@ -1359,7 +1360,7 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
               <button onclick="nav('mi-aloj')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🏨</div><div style="font-size:11px;font-weight:700;color:var(--green)">Alojamiento</div></button>
               <button onclick="nav('mi-comidas')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🍽</div><div style="font-size:11px;font-weight:700;color:#16a34a">Comidas</div></button>
               <button onclick="nav('calendario')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🎲</div><div style="font-size:11px;font-weight:700;color:#7c3aed">Calendario</div></button>
-              <button onclick="nav('confra')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🍻</div><div style="font-size:11px;font-weight:700;color:var(--accent-d)">Comida Jueves</div></button>
+              <button class="solo-confra" onclick="nav('confra')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🍻</div><div style="font-size:11px;font-weight:700;color:var(--accent-d)">Comida Jueves</div></button>
               <button onclick="nav('confra-peticiones')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🙋</div><div style="font-size:11px;font-weight:700;color:#0ea5e9">Peticiones</div></button>
               <button onclick="nav('confra-llevar')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🎒</div><div style="font-size:11px;font-weight:700;color:#d97706">Juegos que llevo</div></button>
               <button onclick="nav('mercadillo')" style="background:var(--paper);border:1.5px solid var(--border);border-radius:12px;padding:12px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;color:var(--ink)"><div style="font-size:24px;line-height:1">🏷</div><div style="font-size:11px;font-weight:700;color:#9333ea">Mercadillo</div></button>
@@ -2148,7 +2149,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 157; // se incrementa con cada versión desplegada
+const APP_VERSION = 158; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -2857,10 +2858,11 @@ async function borrarVotosGuardados(){
   if(!confirm('Se borran todos los votos de Premios y Top Juegos ('+resumenVotosGuardados()+'), los juegos añadidos a mano y las fechas de votación. No se puede deshacer.\n\n¿Borrar?')) return;
   vaciarVotaciones_(); await saveRemote(); pintarVotosGuardados(); toast('Votos borrados','ok');
 }
-function aplicarVotaciones(){ document.body.classList.toggle('sin-votaciones', !votacionesActivas()); }
+function aplicarVotaciones(){ document.body.classList.toggle('sin-votaciones', !votacionesActivas()); document.body.classList.toggle('sin-confra', ROLE!=='admin' && !confraAbierta()); }
 function buildNav(role){
   aplicarVotaciones();
-  const items=(role==='admin'?NAV_ADMIN:NAV_INSCRITO).filter(it=>votacionesActivas()||!PAGINAS_VOTACION.includes(it.id));
+  const items=(role==='admin'?NAV_ADMIN:NAV_INSCRITO).filter(it=>votacionesActivas()||!PAGINAS_VOTACION.includes(it.id))
+    .filter(it=>role==='admin'||it.id!=='confra'||confraAbierta());
   // Sidebar
   let sb='';
   items.forEach(item=>{
@@ -2880,6 +2882,7 @@ function buildNav(role){
 function nav(page, pushHist=true){
   if(page==='_salir'){ logout(); return; }
   if(PAGINAS_VOTACION.includes(page) && !votacionesActivas()) page = ROLE==='admin' ? 'dashboard' : 'mi-ficha';
+  if(page==='confra' && ROLE!=='admin' && !confraAbierta()) page='mi-ficha';
   if(pushHist && HIST[HIST.length-1]!==page) HIST.push(page);
 
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
@@ -4172,6 +4175,7 @@ function renderComidasAdmin(){
         </div>
       </div>
       <div class="comida-body" id="cc-${c.id}">
+        ${c.id==='comida_dom'?htmlExtraComidaDomingo():''}
         ${alergenosHTML}
         <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink3);margin-bottom:6px">Sin alérgenos (${sinAlerg.length})</div>
         <div style="display:flex;flex-wrap:wrap;gap:5px">
@@ -4182,6 +4186,33 @@ function renderComidasAdmin(){
   }).join('');
 }
 
+// Comida del domingo: apuntar a la organización y volver a preguntar a quien ya respondió
+function htmlExtraComidaDomingo(){
+  const ids=DB.comidas_optin.comida_dom||[], resp=DB.comida_dom_confirmado||{};
+  const orgs=(DB.personas||[]).filter(p=>p._esOrganizador||p.ID==='ORG_DANI'||p.ID==='ORG_ALEX');
+  const orgHTML=orgs.map(o=>{ const id=o.ID||o.id; return '<label style="display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:13px;cursor:pointer"><input type="checkbox" '+(ids.includes(id)?'checked':'')+' onchange="toggleOrgComidaDomingo(\''+id+'\',this.checked)"> '+esc(o.Nombre||id)+'</label>'; }).join('');
+  const respondidos=Object.keys(resp).map(pid=>({pid, r:resp[pid], p:(DB.personas||[]).find(x=>(x.ID||x.id)===pid)})).filter(x=>x.p && !x.p._esOrganizador);
+  respondidos.sort((a,b)=>String(a.p.NombreCompleto||a.p.Nombre||'').localeCompare(String(b.p.NombreCompleto||b.p.Nombre||''),'es'));
+  const lista=respondidos.length ? '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px">'+respondidos.map(x=>'<span class="chip '+(x.r==='SI'?'chip-green':'chip-gray')+'">'+esc(x.p.NombreCompleto||x.p.Nombre||'')+' · '+(x.r==='SI'?'sí':'no')+' <button class="btn btn-xs" style="padding:0 6px;margin-left:4px" title="Volver a preguntarle" onclick="event.stopPropagation();reiniciarRespuestaDomingo(\''+x.pid+'\')">↺</button></span>').join('')+'</div>' : '<div style="font-size:12px;color:var(--ink3);margin-top:4px">Nadie ha respondido todavía.</div>';
+  return '<div style="padding:10px 12px;border:1px solid var(--border2);border-radius:10px;margin-bottom:10px">'
+    +'<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink3);margin-bottom:6px">Organización</div>'+orgHTML
+    +'<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink3);margin:12px 0 0">Respuestas ('+respondidos.length+') · ↺ para volver a preguntar</div>'+lista+'</div>';
+}
+async function toggleOrgComidaDomingo(id, si){
+  if(!Array.isArray(DB.comidas_optin.comida_dom)) DB.comidas_optin.comida_dom=[];
+  const a=DB.comidas_optin.comida_dom;
+  if(si){ if(!a.includes(id)) a.push(id); } else DB.comidas_optin.comida_dom=a.filter(x=>x!==id);
+  await saveRemote(); renderComidasAdmin(); document.getElementById('cc-comida_dom')?.classList.add('open');
+}
+async function reiniciarRespuestaDomingo(pid){
+  const p=(DB.personas||[]).find(x=>(x.ID||x.id)===pid);
+  if(!confirm('¿Volver a preguntar a '+(p?(p.NombreCompleto||p.Nombre):'esta persona')+' por la comida del domingo?\n\nSe borra su respuesta y le saldrá otra vez la ventana al entrar.')) return;
+  if(DB.comida_dom_confirmado) delete DB.comida_dom_confirmado[pid];
+  if(Array.isArray(DB.comidas_optin.comida_dom)) DB.comidas_optin.comida_dom=DB.comidas_optin.comida_dom.filter(x=>x!==pid);
+  log('COMIDA_DOM_REINICIADA', pid);
+  await saveRemote(); renderComidasAdmin(); document.getElementById('cc-comida_dom')?.classList.add('open');
+  toast('Le volverá a salir la pregunta del domingo','ok');
+}
 function toggleComida(id){
   const el=document.getElementById(id);
   if(el) el.classList.toggle('open');
@@ -8099,6 +8130,12 @@ function confraDeadlineTs(){
   var t=new Date(confraDeadlineStr()).getTime();
   return isNaN(t)?0:t;
 }
+// La comida del jueves solo la ven los inscritos cuando se abre (por defecto, cerrada)
+function confraAbierta(){ return !!(DB && DB.config && DB.config.confraAbierta===true); }
+async function toggleConfraAbierta(v){
+  DB.config.confraAbierta=!!v; log(v?'CONFRA_ABIERTA':'CONFRA_CERRADA','');
+  await saveRemote(); renderConfraAdmin(); toast(v?'Comida del jueves abierta a los inscritos':'Comida del jueves cerrada a los inscritos','ok');
+}
 function confraPlazoAbierto(){
   var t=confraDeadlineTs();
   return !t || Date.now()<t;
@@ -8565,7 +8602,10 @@ function renderConfraAdmin(){
     +(pendientes.length?'<div style="margin-top:10px;font-size:12px;color:var(--amber)">⏳ '+pendientes.length+' apuntado'+(pendientes.length>1?'s':'')+' sin elegir todavía.</div>':'')
     +'</div>';
 
-  el.innerHTML=navHTML+aforoHTML+formHTML+listaCard+platosCard+alergCard;
+  var abiertaHTML='<div class="card" style="margin-bottom:14px;'+(confraAbierta()?'':'border:2px dashed var(--amber)')+'">'
+    +'<label style="display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer;font-weight:600"><input type="checkbox" '+(confraAbierta()?'checked':'')+' onchange="toggleConfraAbierta(this.checked)"> Comida del jueves abierta a los inscritos</label>'
+    +'<p style="font-size:13px;color:var(--ink3);margin-top:6px">'+(confraAbierta()?'Los inscritos ven la página y pueden apuntarse y elegir plato.':'🔒 Cerrada: los inscritos no ven la página ni la ventana para elegir plato. Tú la sigues gestionando aquí.')+'</p></div>';
+  el.innerHTML=abiertaHTML+navHTML+aforoHTML+formHTML+listaCard+platosCard+alergCard;
 }
 
 // Copia el recuento de platos (y quién eligió qué) al portapapeles, listo
@@ -10540,6 +10580,7 @@ async function responderComidaDomingo(resp){
 // necesita el recuento de platos antes de esa fecha.
 function mostrarPopupPlatoJuevesSiToca(){
   if(!ME) return;
+  if(!confraAbierta()) return;
   const pid = ME.ID || ME.id;
   if(!pid) return;
   if(!(DB.confra_apuntados||[]).includes(pid)) return;
