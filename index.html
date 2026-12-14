@@ -2148,7 +2148,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 156; // se incrementa con cada versión desplegada
+const APP_VERSION = 157; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3546,7 +3546,14 @@ function renderHabs(){
     (function(id){bE.onclick=function(){editarHab(id);};})(hid);
     var bD=document.createElement('button');bD.className='btn btn-xs btn-danger';bD.textContent='\u2715';
     (function(id){bD.onclick=function(){eliminarHab(id);};})(hid);
-    hdrRight.append(cnt,bE,bD);hdr.append(hdrLeft,hdrRight);card.appendChild(hdr);
+    // Abierta (la ven los inscritos) / Cerrada (remanente: solo la ve y asigna la organización)
+    var bC=document.createElement('button');bC.className='btn btn-xs';
+    bC.textContent=habCerrada(h)?'\ud83d\udd12 Cerrada':'\ud83d\udd13 Abierta';
+    bC.title=habCerrada(h)?'Remanente: los inscritos no la ven. Pulsa para abrirla':'Los inscritos la ven. Pulsa para cerrarla (remanente)';
+    if(habCerrada(h)) bC.setAttribute('style','background:#444;color:#fff;border-color:#444');
+    (function(id){bC.onclick=function(){toggleHabCerrada(id);};})(hid);
+    hdrRight.append(cnt,bC,bE,bD);hdr.append(hdrLeft,hdrRight);card.appendChild(hdr);
+    if(habCerrada(h)){ card.style.opacity='.75'; card.style.borderStyle='dashed'; }
     // Ocupantes
     var body=document.createElement('div');
     ocup.forEach(function(per){
@@ -3913,9 +3920,10 @@ function renderPlazasOfertadas(){
   const idsActivos=new Set(activos.map(p=>p.ID||p.id||''));
   // Huecos libres en dobles y triples (las individuales no cuentan), de jueves ('ambas') o de solo viernes
   const huecos=(deViernes)=>{
-    const h={doble:0,triple:0,dobVacias:0};
+    const h={doble:0,triple:0,dobVacias:0,cerradas:0};
     (DB.habitaciones||[]).forEach(x=>{
       if((String(x.noches||x.Noches||'ambas')==='viernes')!==deViernes) return;
+      if(habCerrada(x)){ const c=Number(x.Capacidad||x.cap||0)-Object.keys(asig).filter(pid=>asig[pid]===(x.ID||x.id||'') && idsActivos.has(pid)).length; if(c>0) h.cerradas+=c; return; }
       let t=normTipoHab(x.Tipo||x.tipo); if(t==='cuadruple') t='triple'; if(t!=='doble'&&t!=='triple') return;
       const hid=x.ID||x.id||'', cap=Number(x.Capacidad||x.cap||0);
       const dentro=Object.keys(asig).filter(pid=>asig[pid]===hid && idsActivos.has(pid)).length;
@@ -3942,12 +3950,22 @@ function renderPlazasOfertadas(){
       +'<div style="font-size:13px;font-weight:700;margin-top:6px;color:'+color+'">'+estado+'</div>'
       +'<div style="font-size:12px;margin-top:8px;line-height:1.6;color:var(--ink2)">'
       +'Por asignar: '+a.enPareja+' en pareja · '+a.resto+' sueltos o en grupo<br>'
-      +'Huecos: '+h.doble+' en dobles ('+h.dobVacias+' vacía'+(h.dobVacias===1?'':'s')+') · '+h.triple+' en triples</div></div>';
+      +'Huecos: '+h.doble+' en dobles ('+h.dobVacias+' vacía'+(h.dobVacias===1?'':'s')+') · '+h.triple+' en triples'
+      +(h.cerradas?'<br>🔒 Remanente: '+h.cerradas+' huecos más en habitaciones cerradas':'')+'</div></div>';
   };
   el.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">'
     +caja('Llegan el jueves',porAsignar('jueves-domingo'),huecos(false))
     +caja('Llegan el viernes',porAsignar('viernes-domingo'),huecos(true))+'</div>'
     +'<p style="font-size:12px;color:var(--ink3);margin-top:8px">Sin individuales. Los huecos son camas libres en dobles y triples: dos personas sueltas también pueden ir a una doble vacía. Quien llega el viernes va a habitaciones de solo viernes.</p>';
+}
+// Habitación cerrada = remanente de la organización: no la ven ni la pueden elegir los inscritos
+function habCerrada(h){ return !!(h && (h.cerrada===true || h.cerrada==='SI')); }
+async function toggleHabCerrada(id){
+  const h=(DB.habitaciones||[]).find(x=>(x.ID||x.id||'')===id); if(!h) return;
+  h.cerrada=!habCerrada(h);
+  log(h.cerrada?'HAB_CERRADA':'HAB_ABIERTA', id);
+  await saveRemote(); renderAlojamiento();
+  toast(h.cerrada?'🔒 Cerrada: los inscritos ya no la ven':'🔓 Abierta: los inscritos la ven','ok');
 }
 async function eliminarHab(id){
   const dentro=Object.keys(DB.asignaciones||{}).filter(pid=>DB.asignaciones[pid]===id).length;
@@ -5511,7 +5529,7 @@ function renderMiAloj(){
 
   // Habitaciones accesibles
   const esAnonimo2=ME?._anonimo;
-  const habs=DB.habitaciones.filter(h=>{
+  const habs=DB.habitaciones.filter(h=>!habCerrada(h)).filter(h=>{
     const hn=h.noches||'ambas';
     // Filtro estricto por noches según modalidad del inscrito:
     //  - Jueves→Dom: solo habs 'ambas' (que cubren jue-dom)
@@ -5699,6 +5717,9 @@ async function asignarHabInscrito(habId, personaId, nombre){
       if(remote._jornadas.habitaciones) DB.habitaciones=remote._jornadas.habitaciones;
     }
     const actual=DB.asignaciones[personaId];
+    if(ROLE!=='admin' && actual!==habId && habCerrada(DB.habitaciones.find(x=>(x.ID||x.id||'')===habId))){
+      toast('Esa habitación ya no está disponible. Elige otra.','err'); renderMiAloj(); return;
+    }
     if(actual===habId){
       // Desasignar
       delete DB.asignaciones[personaId];
@@ -5767,6 +5788,7 @@ async function asignarHabParejaInscrito(habId, personaIds){
       if(remote._jornadas.habitaciones) DB.habitaciones=remote._jornadas.habitaciones;
     }
     const h=DB.habitaciones.find(x=>(x.ID||x.id||'')===habId);
+    if(ROLE!=='admin' && habCerrada(h)){ toast('Esa habitación ya no está disponible. Elige otra.','err'); renderMiAloj(); return; }
     const cap=Number(h?.Capacidad||h?.cap||2);
     const ocupadosOtros=DB.personas.filter(p=>{
       const pid=p.ID||p.id||'';
