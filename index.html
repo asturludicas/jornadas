@@ -870,7 +870,7 @@ h1,h2,h3{letter-spacing:0;text-transform:none}
 
         <!-- Plazas ofertadas (habitaciones creadas) y libres, por noche -->
         <div class="card">
-          <div class="card-hd"><span class="card-title">Plazas ofertadas y libres</span></div>
+          <div class="card-hd"><span class="card-title">Plazas por ocupar</span></div>
           <div id="aloj-ofertadas"></div>
         </div>
 
@@ -2148,7 +2148,7 @@ async function loadRemote(){
   return true;
 }
 // ─── ANTI-DUPLICADOS GLOBAL ────────────────────────────
-const APP_VERSION = 152; // se incrementa con cada versión desplegada
+const APP_VERSION = 153; // se incrementa con cada versión desplegada
 let _saving=false, _saveQueue=false;
 let _permitirVaciado=false; // solo lo activa nuevaEdicion(): permite guardar la DB vacía sin que salte el anti-rollback
 const SNAPSHOT_INTERVAL_HOURS = 3; // un snapshot automático cada 3h máximo
@@ -3908,24 +3908,24 @@ function calcPlazasOfertadas(){
 }
 function renderPlazasOfertadas(){
   const el=document.getElementById('aloj-ofertadas'); if(!el) return;
-  if(!(DB.habitaciones||[]).length){ el.innerHTML='<p style="font-size:13px;color:var(--ink3)">Aún no hay habitaciones creadas.</p>'; return; }
-  const {jue,vie,tipos,etq}=calcPlazasOfertadas();
-  const celda=(x)=>{ if(!x||!x.hab) return '<td style="color:var(--ink3)">—</td>';
-    const lib=x.camas-x.ocup;
-    return '<td><strong>'+x.hab+'</strong> hab · '+x.camas+' camas<br><span style="font-size:12px">'+x.ocup+' ocupadas · <strong style="color:'+(lib>0?'var(--green)':'var(--ink3)')+'">'+lib+(lib===1?' libre':' libres')+'</strong></span></td>'; };
-  const tot=(r)=>{ const lib=r.camas-r.ocupadas; return '<td><strong>'+r.camas+'</strong> camas<br><span style="font-size:13px">'+r.ocupadas+' ocupadas · <strong style="color:'+(lib>0?'var(--green)':'var(--ink3)')+'">'+lib+(lib===1?' libre':' libres')+'</strong></span></td>'; };
-  const filasTipo=[...tipos,'otra'].filter(t=>(jue.tipos[t]&&jue.tipos[t].hab)||(vie.tipos[t]&&vie.tipos[t].hab))
-    .map(t=>'<tr><td>'+(etq[t]||'Otras')+'</td>'+celda(jue.tipos[t])+celda(vie.tipos[t])+'</tr>').join('');
-  const hoteles=[...new Set([...Object.keys(jue.hoteles),...Object.keys(vie.hoteles)])].sort((a,b)=>a.localeCompare(b,'es'));
-  const filasHotel=hoteles.map(h=>'<tr><td>'+esc(h)+'</td>'+celda(jue.hoteles[h])+celda(vie.hoteles[h])+'</tr>').join('');
-  const avisoSin=(jue.sinHab||vie.sinHab)?'<p style="font-size:13px;margin-top:10px;padding:8px 10px;background:var(--amber-l);border-radius:8px">⚠ Con alojamiento y <strong>sin habitación</strong>: '+jue.sinHab+' el jueves · '+vie.sinHab+' el viernes y sábado.</p>':'';
-  el.innerHTML='<div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Jueves</th><th>Viernes y sábado</th></tr></thead><tbody>'
-    +'<tr style="background:var(--paper2,#f6f1e6)"><td><strong>Total</strong></td>'+tot(jue)+tot(vie)+'</tr>'
-    +filasTipo
-    +'<tr><td colspan="3" style="font-size:11px;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;padding-top:12px">Por hotel</td></tr>'
-    +filasHotel+'</tbody></table></div>'
-    +avisoSin
-    +'<p style="font-size:12px;color:var(--ink3);margin-top:8px">Cuenta las habitaciones creadas en la app. Una cama de una habitación de jueves ocupada por alguien que llega el viernes cuenta como libre el jueves.</p>';
+  // Plazas = camas de las habitaciones creadas; ocupadas = camas con alguien asignado
+  const asig=DB.asignaciones||{};
+  const activos=new Set((DB.personas||[]).filter(p=>p.Activo!=='FALSE').map(p=>p.ID||p.id||''));
+  const c={individual:{of:0,oc:0},doble:{of:0,oc:0},triple:{of:0,oc:0}};
+  (DB.habitaciones||[]).forEach(h=>{
+    let t=normTipoHab(h.Tipo||h.tipo); if(t==='cuadruple') t='triple'; if(!c[t]) return;
+    const hid=h.ID||h.id||'', cap=Number(h.Capacidad||h.cap||0);
+    c[t].of+=cap;
+    c[t].oc+=Math.min(cap, Object.keys(asig).filter(pid=>asig[pid]===hid && activos.has(pid)).length);
+  });
+  const caja=(titulo,x)=>{ const faltan=x.of-x.oc;
+    return '<div class="stat" style="text-align:left;padding:14px">'
+      +'<div style="font-size:12px;font-weight:700;color:var(--ink3);text-transform:uppercase;letter-spacing:.05em">'+titulo+'</div>'
+      +'<div class="stat-n" style="color:'+(faltan>0?'var(--accent)':'var(--green)')+';margin-top:6px">'+faltan+'</div>'
+      +'<div class="stat-l">por ocupar</div>'
+      +'<div style="font-size:13px;margin-top:6px;color:var(--ink2)">de <strong>'+x.of+'</strong> plazas ofertadas</div></div>'; };
+  el.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">'
+    +caja('Individuales',c.individual)+caja('Dobles',c.doble)+caja('Triples',c.triple)+'</div>';
 }
 async function eliminarHab(id){
   const dentro=Object.keys(DB.asignaciones||{}).filter(pid=>DB.asignaciones[pid]===id).length;
